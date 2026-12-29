@@ -74,6 +74,11 @@ class JobManager:
                 self.slots.release()
                 return
             if not reserved:
+                # A queue refill may observe a just-inserted job before its
+                # submitter reaches _dispatch(). Whichever path wins owns it.
+                if job_id in self.scheduled:
+                    self.slots.release()
+                    return
                 self.scheduled.add(job_id)
         with connection() as db:
             row = db.execute("SELECT tool FROM jobs WHERE id=?", (job_id,)).fetchone()
