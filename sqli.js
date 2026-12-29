@@ -154,7 +154,7 @@ async function loadSqliPage() {
   } catch (error) {
     sqliAnalysis = null;
     $("sqli-browser-status").textContent = "Could not load page: " + error.message;
-    $("sqli-field-note").textContent = "Page inspection failed. Check the URL and Playwright Chromium installation.";
+    $("sqli-field-note").textContent = "Page inspection failed. Check the URL and the isolated Chromium inspector runtime.";
     updateSqliControls();
   } finally {
     sqliBusy = false;
@@ -194,6 +194,12 @@ function renderSqliResult(raw) {
 $("sqli-url").addEventListener("input", updateSqliControls);
 $("sqli-authorized").onchange = updateSqliControls;
 $("sqli-load").onclick = loadSqliPage;
+$("sqli-open-browser").onclick = () => window.openBrowserUrl($("sqli-url").value);
+$("sqli-send-lookup").onclick = () => {
+  $("target").value = $("sqli-url").value;
+  updateLookupBreakdown();
+  show("lookup");
+};
 
 $("sqli-run").onclick = async () => {
   if (sqliBusy || activeSqliJob) return;
