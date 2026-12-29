@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from openworld.daemon_executor import DaemonExecutor
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot, QUrl
@@ -44,7 +44,7 @@ class HostBridge(QObject):
     def __init__(self, api, parent=None):
         super().__init__(parent)
         self.api = api
-        self.pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="ow-ui-bridge")
+        self.pool = DaemonExecutor(max_workers=6, thread_name_prefix="ow-ui-bridge")
         self.closed = False
 
     @Slot(str, str, str)
@@ -87,6 +87,8 @@ class HostBridge(QObject):
         return target(*args)
 
     def _complete(self, request_id, future):
+        if self.closed:
+            return
         try:
             self._finish(request_id, {"ok": True, "value": future.result()})
         except Exception as error:
@@ -181,6 +183,7 @@ class MainWindow(QMainWindow):
             self.browser.focus_address()
 
     def return_to_app(self):
+        self.setWindowTitle("OpenWorld")
         self.stack.setCurrentWidget(self.shell_view)
         QTimer.singleShot(
             0,
