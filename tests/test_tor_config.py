@@ -50,7 +50,7 @@ def test_chromium_proxy_flags_are_opt_in():
     assert "--dns-prefetch-disable" in flags
 
 
-def _start_socks5_listener(response=b"\\x05\\x00"):
+def _start_socks5_listener(response=b"\x05\x00"):
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
@@ -63,7 +63,7 @@ def _start_socks5_listener(response=b"\\x05\\x00"):
             with connection:
                 connection.settimeout(2)
                 greeting = connection.recv(3)
-                if greeting == b"\\x05\\x01\\x00":
+                if greeting == b"\x05\x01\x00":
                     connection.sendall(response)
         finally:
             listener.close()
