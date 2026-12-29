@@ -122,6 +122,20 @@
         <div id="browser-pinned-list" class="browser-chip-list">No pinned words.</div>
         <h4>Linked URLs</h4>
         <div id="browser-linked-list" class="browser-linked-list">No linked URLs.</div>
+        <h4>Current page inspection</h4>
+        <p id="browser-page-url" class="browser-side-note">No page loaded.</p>
+        <div class="browser-stats browser-page-stats">
+          <div><strong id="browser-form-count">0</strong><span>Forms</span></div>
+          <div><strong id="browser-input-count">0</strong><span>Inputs</span></div>
+          <div><strong id="browser-visible-count">0</strong><span>Visible</span></div>
+          <div><strong id="browser-hidden-count">0</strong><span>Hidden</span></div>
+        </div>
+        <div id="browser-form-list" class="browser-form-list">No forms detected.</div>
+        <h4>Inputs and controls</h4>
+        <div class="browser-table-scroll">
+          <table><thead><tr><th>Form</th><th>Field</th><th>Type</th><th>Visibility</th><th>Flags</th></tr></thead>
+            <tbody id="browser-field-rows"></tbody></table>
+        </div>
       </aside>
     </div>
   </div>
