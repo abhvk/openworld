@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
 import urllib.request
+import urllib.error
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
 
@@ -195,24 +199,134 @@ class Api:
         return [{"name": name, "use": use, "found": found, "fix": fix} for name, use, found, fix in rows]
 
     def version(self) -> dict:
-        request = urllib.request.Request(
-            f"https://api.github.com/repos/{REPOSITORY}/commits/HEAD",
-            headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
-        )
+        """Check the latest commit without depending solely on GitHub's REST API.
+
+        GitHub's unauthenticated REST API is limited per public IP. Prefer the
+        repository's Atom commit feed, fall back to REST, then use the last
+        successful result cached in the user's application data directory.
+        This is informational only; it never downloads or replaces code.
+        """
+        from openworld.config import DATA_DIR
+
+        cache_path = DATA_DIR / "version_check.json"
+        commits_url = f"https://github.com/{REPOSITORY}/commits/main"
+        atom_url = f"https://github.com/{REPOSITORY}/commits/main.atom"
+        cache: dict = {}
         try:
+            if cache_path.exists():
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(cached, dict):
+                    cache = cached
+        except (OSError, ValueError, TypeError):
+            cache = {}
+
+        headers = {
+            "User-Agent": USER_AGENT,
+            "Accept": "application/atom+xml, application/xml, application/vnd.github+json, */*",
+        }
+        errors: list[str] = []
+        latest_sha = ""
+        notes = ""
+        commit_url = commits_url
+        published = ""
+        source = ""
+
+        # The Atom feed is served by github.com, not the rate-limited REST API.
+        try:
+            request = urllib.request.Request(atom_url, headers=headers)
             with urllib.request.urlopen(request, timeout=15) as response:
-                latest = json.loads(response.read(1024 * 1024).decode("utf-8"))
-            latest_sha = latest.get("sha", "")
-            return {
+                payload = response.read(2 * 1024 * 1024)
+            root = ET.fromstring(payload)
+            ns = {"atom": "http://www.w3.org/2005/Atom"}
+            entry = root.find("atom:entry", ns)
+            if entry is None:
+                raise ValueError("GitHub commit feed did not contain a commit entry")
+            entry_id = entry.findtext("atom:id", default="", namespaces=ns)
+            match = re.search(r"([0-9a-f]{40})", entry_id, re.IGNORECASE)
+            if not match:
+                for link in entry.findall("atom:link", ns):
+                    href = link.attrib.get("href", "")
+                    match = re.search(r"/commit/([0-9a-f]{40})(?:$|[?#])", href, re.IGNORECASE)
+                    if match:
+                        break
+            if not match:
+                raise ValueError("Could not read the commit SHA from GitHub's feed")
+            latest_sha = match.group(1).lower()
+            notes = (entry.findtext("atom:title", default="", namespaces=ns) or "").strip()
+            published = (entry.findtext("atom:updated", default="", namespaces=ns) or "").strip()
+            commit_url = f"https://github.com/{REPOSITORY}/commit/{latest_sha}"
+            source = "GitHub Atom feed"
+        except Exception as exc:
+            errors.append(f"Atom feed: {type(exc).__name__}: {exc}")
+
+        # REST fallback is useful when the Atom feed is unavailable.
+        if not latest_sha:
+            try:
+                api_headers = dict(headers)
+                api_headers["Accept"] = "application/vnd.github+json"
+                request = urllib.request.Request(
+                    f"https://api.github.com/repos/{REPOSITORY}/commits/HEAD",
+                    headers=api_headers,
+                )
+                with urllib.request.urlopen(request, timeout=15) as response:
+                    latest = json.loads(response.read(1024 * 1024).decode("utf-8"))
+                latest_sha = str(latest.get("sha", "")).lower()
+                if not re.fullmatch(r"[0-9a-f]{40}", latest_sha):
+                    raise ValueError("GitHub API response did not contain a valid commit SHA")
+                notes = str(latest.get("commit", {}).get("message", ""))
+                published = str(latest.get("commit", {}).get("committer", {}).get("date", ""))
+                commit_url = str(latest.get("html_url") or f"https://github.com/{REPOSITORY}/commit/{latest_sha}")
+                source = "GitHub REST API"
+            except urllib.error.HTTPError as exc:
+                detail = ""
+                try:
+                    detail = exc.read(2000).decode("utf-8", errors="replace")
+                except Exception:
+                    pass
+                if exc.code == 403 and ("rate limit" in detail.lower() or exc.headers.get("X-RateLimit-Remaining") == "0"):
+                    errors.append("GitHub REST API: anonymous API rate limit exceeded (HTTP 403)")
+                else:
+                    errors.append(f"GitHub REST API: HTTP {exc.code} {exc.reason}")
+            except Exception as exc:
+                errors.append(f"GitHub REST API: {type(exc).__name__}: {exc}")
+
+        if latest_sha:
+            result = {
                 "current": "0.2.0 (local files)",
                 "latest": latest_sha[:7],
-                "notes": latest.get("commit", {}).get("message", ""),
-                "url": f"https://github.com/{REPOSITORY}/commits/main",
+                "latest_full": latest_sha,
+                "notes": notes,
+                "published": published,
+                "url": commit_url,
+                "repository_url": commits_url,
+                "source": source,
+                "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "update_available": False,
-                "note": "This build checks the repository commit only. Automatic replacement/update is intentionally not enabled; update files manually after reviewing changes.",
+                "note": "Repository version check only. Automatic code replacement is disabled; review and install updates manually.",
             }
-        except Exception as exc:
-            return {"current": "0.2.0", "latest": "Unavailable", "notes": "", "update_available": False, "error": str(exc)}
+            try:
+                cache_path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+            except OSError:
+                pass
+            return result
+
+        # Network/rate-limit fallback: show the previous successful check.
+        if cache.get("latest_full"):
+            cache["source"] = f"Cached result ({cache.get('source', 'previous check')})"
+            cache["warning"] = "Live check unavailable. Showing the last successful result. " + " | ".join(errors)
+            cache["repository_url"] = commits_url
+            cache["update_available"] = False
+            return cache
+
+        return {
+            "current": "0.2.0 (local files)",
+            "latest": "Unavailable",
+            "notes": "",
+            "update_available": False,
+            "repository_url": commits_url,
+            "error": "Could not retrieve the latest commit. " + " | ".join(errors),
+            "hint": "This does not prevent OpenWorld from running. Open the repository in a browser or retry later; GitHub's anonymous API limit resets periodically.",
+        }
 
     def shutdown(self) -> None:
         self._jobs.shutdown()
