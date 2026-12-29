@@ -177,10 +177,10 @@ button:disabled { opacity: .5; cursor: default; }
 .browser-surface {
   display: flex; align-items: flex-start; justify-content: center; width: 100%;
   min-height: 480px; max-height: calc(100vh - 250px); overflow: auto;
-  background: #080d12; border: 1px solid #344150; cursor: crosshair;
+  background: #080d12; border: 1px solid #344150; cursor: default;
 }
 .browser-surface:focus { outline: 1px solid #35d0ba; }
-#browser-shot { display: block; width: 100%; height: auto; object-fit: contain; }
+#browser-shot { display: block; width: 100%; height: auto; object-fit: contain; pointer-events: none; user-select: none; }
 #browser-inspector { max-height: calc(100vh - 170px); }
 .browser-page-stats { margin-top: 7px; }
 .browser-form-list { display: flex; flex-direction: column; gap: 6px; }
