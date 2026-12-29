@@ -90,7 +90,7 @@ def test_duplicate_suggestions_are_review_only_and_type_scoped(tmp_path, monkeyp
         {item["entity_a_id"], item["entity_b_id"]} == {first, second}
         for item in suggestions
     )
-    assert all(item["entity_a_type"] == item.get("entity_type", item["entity_a_type"]) for item in suggestions)
+    assert all(item["entity_a_type"] == "domain" for item in suggestions)
     assert not any(third in {item["entity_a_id"], item["entity_b_id"]} for item in suggestions)
 
 
