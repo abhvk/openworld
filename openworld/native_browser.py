@@ -976,7 +976,10 @@ class NativeBrowserWidget(QWidget):
     def _link_page_loaded(self, token, page, url, ok):
         key = id(page)
         if token != self._link_search_token or key not in self._link_search_active:
-            page.deleteLater()
+            try:
+                page.deleteLater()
+            except RuntimeError:
+                pass
             return
         if not ok:
             self._complete_link_page(token, page, url, None)
