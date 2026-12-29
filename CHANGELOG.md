@@ -25,6 +25,7 @@
 - Added repeat-baseline calibration, dynamic response normalization, status/content-type-aware response comparison, per-parameter similarity metrics and SHA-256 response fingerprints.
 - Suppressed boolean-differential conclusions for unstable or truncated responses and added a baseline/comparison panel to SQLi results.
 - Fixed SQLi URL normalization by using a defined local HTTP(S) normalizer with fragment and length validation.
+- Added one bounded repeat-verification pass for candidate database-error and boolean-differential indicators, with verified/inconclusive states, corroborating sample counts and response evidence fingerprints.
 
 ## 0.5.0 — Full URL lookup, depth-limited crawl and case watchwords
 
