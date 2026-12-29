@@ -200,3 +200,21 @@ def test_entity_detail_maps_entities_to_supporting_evidence_and_relations(tmp_pa
     import pytest
     with pytest.raises(ValueError, match="not found"):
         store.entity_detail(case_id + 1000, ip_entity["id"])
+
+
+def test_entity_observation_backfill_restores_provenance_for_existing_records(tmp_path, monkeypatch):
+    monkeypatch.setattr(case_module, "DB", tmp_path / "cases.sqlite3")
+    monkeypatch.setattr(case_module, "LEGACY_DB", tmp_path / "missing-legacy.sqlite3")
+    store = Cases()
+    case_id = store.new_case("Legacy entity links")
+    store.save(case_id, "dns", "example.com", "93.184.216.34")
+
+    with case_module._database() as db:
+        db.execute("DELETE FROM entity_observations")
+
+    refreshed = store.case(case_id)
+    entity = next(item for item in refreshed["entities"] if item["value"] == "93.184.216.34")
+    assert entity["evidence_count"] == 1
+    detail = store.entity_detail(case_id, entity["id"])
+    assert len(detail["evidence"]) == 1
+    assert detail["evidence"][0]["integrity"] == "verified"
