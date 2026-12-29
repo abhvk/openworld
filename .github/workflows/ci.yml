@@ -26,3 +26,6 @@ jobs:
         run: |
           node --check app.js
           node --check cases.js
+          node --check processes.js
+          node --check browser.js
+          node --check sqli.js
