@@ -96,15 +96,18 @@ async function run(tool, label) {
         if (tool === "page") {
           try {
             const crawl = JSON.parse(current.output || "{}");
-            const rows = (crawl.pages || []).map(page =>
-              "  [depth " + page.depth + "] HTTP " + page.status + " · " +
-              (page.title || "(untitled)") + "\\n  " + page.url +
-              (page.matches?.length ? "\\n  PINNED MATCH: " + page.matches.join(", ") : "")
-            );
-            out.textContent = "Crawled " + (crawl.pages_crawled || 0) +
-              " page(s) through depth " + crawl.max_depth +
-              " · " + (crawl.matched_pages || 0) + " page(s) matched pinned terms.\\n\\n" +
-              rows.join("\\n\\n") + "\\n\\n" + (crawl.limitations || "");
+            const rows = (crawl.pages || []).map(page => [
+              "[depth " + page.depth + "] HTTP " + page.status,
+              page.title || "(untitled)",
+              page.url,
+              page.matches?.length ? "PINNED MATCH: " + page.matches.join(", ") : ""
+            ].filter(Boolean).join(" · "));
+            out.textContent = [
+              "Crawled " + (crawl.pages_crawled || 0) + " page(s) through depth " + crawl.max_depth +
+                " · " + (crawl.matched_pages || 0) + " page(s) matched pinned terms.",
+              rows.join("\n\n"),
+              crawl.limitations || ""
+            ].filter(Boolean).join("\n\n");
           } catch {
             out.textContent = current.output || "(No output)";
           }
