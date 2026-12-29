@@ -14,7 +14,8 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 - Nearby Wi-Fi access-point inventory
 - Authorized, bounded SQL injection indicator checks for one supplied GET endpoint
 - Investigation cases, saved findings, table-first case explorer, optional relationship graph and HTML report export
-- Restricted in-app browser with active-case pinned-word and linked-URL side panel
+- Playwright browser with a persistent OpenWorld profile, optional visible Chrome session, and navigation diagnostics
+- Browser DOM inventory for forms, inputs, visibility and control metadata, plus active-case pinned-word and linked-URL side panel
 - Background process monitor for OpenWorld jobs, including cooperative cancellation
 - Background job execution with bounded I/O and browser worker pools
 - SQLite job persistence, progress, cancellation requests, recovery after restart and a live in-app process list
@@ -37,6 +38,12 @@ Network lookups run in a bounded I/O pool. Depth-limited URL crawling runs in a 
 ## Safety and scope
 
 Use the application for public information and systems you own or are explicitly authorized to assess. Collection is passive by default; the app does not attempt credential extraction, authentication bypass or exploitation. Results depend on public registries, DNS resolvers, network configuration and source availability.
+
+## Browser sessions
+
+The Browser tab uses a dedicated persistent profile under the OpenWorld application data directory. It does not reuse the user's everyday Chrome profile. For pages that require a normal interactive sign-in or verification step, enable **Use visible Chrome window**; OpenWorld prefers installed Google Chrome and falls back to its Playwright Chromium build. Sign in or complete any challenge manually. Cookies and session state in this dedicated profile persist between OpenWorld launches. Sites may still deny automated browser sessions; use **Open externally** when a site blocks Playwright. OpenWorld does not bypass sign-in, rate limits or access checks.
+
+Browser diagnostics show the main document's HTTP status plus selected request failures and page errors. Query values are redacted in displayed network URLs.
 
 ## SQL injection testing
 
