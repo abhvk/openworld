@@ -254,6 +254,14 @@ class PlaywrightBrowser:
         page_url = analysis.get("url", "")
         for form in analysis.get("forms_detail", []):
             same_origin = _same_origin(page_url, form.get("action", ""))
+            action_parts = urlsplit(form.get("action", page_url))
+            action_pairs = parse_qsl(action_parts.query, keep_blank_values=True)
+            sensitive_action = any(SENSITIVE_NAME.search(key) for key, _ in action_pairs)
+            form["action_display"] = urlunsplit((
+                action_parts.scheme, action_parts.netloc, action_parts.path,
+                urlencode([(key, "[redacted]") for key, _ in action_pairs]), ""
+            ))
+            form["sensitive_action"] = sensitive_action
             sensitive_hidden_count = sum(
                 1 for field in form.get("fields", [])
                 if field.get("type") == "hidden" and SENSITIVE_NAME.search(field.get("name", ""))
@@ -264,6 +272,7 @@ class PlaywrightBrowser:
                 and same_origin
                 and not form.get("required_hidden_count")
                 and not sensitive_hidden_count
+                and not sensitive_action
             )
             form["same_origin"] = same_origin
             form["safe_get_candidate"] = safe_form
@@ -284,6 +293,8 @@ class PlaywrightBrowser:
                     field["test_note"] = "GET field; neutral placeholder will be used, not the page's current value."
                 elif not same_origin:
                     field["test_note"] = "Different origin; inspection only."
+                elif form.get("sensitive_action"):
+                    field["test_note"] = "Sensitive query token in form action; inspection only."
                 elif form.get("method") != "GET":
                     field["test_note"] = "POST or other method; not auto-submitted."
                 elif form.get("required_hidden_count") or form.get("sensitive_hidden_count"):
@@ -420,6 +431,8 @@ class PlaywrightBrowser:
         ):
             raise ValueError("One or more selected fields are no longer eligible for testing.")
 
+        if form.get("sensitive_action"):
+            raise ValueError("The selected form action contains a sensitive query parameter and is inspection-only.")
         action = self._normalise(form.get("action", target))
         action_parts = urlsplit(action)
         pairs = parse_qsl(action_parts.query, keep_blank_values=True)
