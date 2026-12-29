@@ -262,6 +262,16 @@ def _snapshot_records(tool: str, target: str, output: str):
                 value = " ".join(value.split())
                 if value.lower().startswith(("http://", "https://")):
                     value = safe_source_url(value) or "[URL]"
+                elif "?" in value:
+                    parsed_value = urlsplit(value)
+                    safe_query = [
+                        (key, "[REDACTED]" if key.casefold() in SENSITIVE_QUERY_KEYS else item)
+                        for key, item in parse_qsl(parsed_value.query, keep_blank_values=True)
+                    ]
+                    value = urlunsplit((
+                        parsed_value.scheme, parsed_value.netloc, parsed_value.path,
+                        urlencode(safe_query), parsed_value.fragment,
+                    ))
             headers["header|" + name] = _safe_preview(value, 1000)
         headers["response|status"] = status.group(1)
         return "HTTP header", headers, True
