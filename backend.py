@@ -22,6 +22,57 @@ REPO = "abhvk/openworld"
 COMMANDS = {"ping": ["ping", "-n", "4"], "nslookup": ["nslookup"], "tracert": ["tracert", "-d"]}
 JOB_TOOLS = {"dns", "whois", "headers", "page", "ping", "nslookup", "tracert", "subdomains", "mail", "ip"}
 
+def read_local_revision(project_root, state_paths=()):
+    """Return the installed Git commit or a valid local state marker, if available."""
+    project_root = Path(project_root)
+    git_entry = project_root / ".git"
+    git_dir = None
+    try:
+        if git_entry.is_dir():
+            git_dir = git_entry
+        elif git_entry.is_file():
+            pointer = git_entry.read_text(encoding="utf-8").strip()
+            if pointer.lower().startswith("gitdir:"):
+                candidate = Path(pointer.split(":", 1)[1].strip())
+                git_dir = candidate if candidate.is_absolute() else (project_root / candidate).resolve()
+    except OSError:
+        git_dir = None
+
+    if git_dir and git_dir.is_dir():
+        try:
+            head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+            revision = head
+            if head.startswith("ref: "):
+                ref = head[5:].strip()
+                ref_file = git_dir / ref
+                if ref_file.is_file():
+                    revision = ref_file.read_text(encoding="utf-8").strip()
+                else:
+                    packed_refs = git_dir / "packed-refs"
+                    if packed_refs.is_file():
+                        for line in packed_refs.read_text(encoding="utf-8").splitlines():
+                            if line.startswith(("#", "^")):
+                                continue
+                            parts = line.split()
+                            if len(parts) == 2 and parts[1] == ref:
+                                revision = parts[0]
+                                break
+            if re.fullmatch(r"[0-9a-fA-F]{7,40}", revision):
+                return revision.lower()
+        except OSError:
+            pass
+
+    for state_path in state_paths:
+        try:
+            state = json.loads(Path(state_path).read_text(encoding="utf-8"))
+            revision = str(state.get("sha", "")).strip().lower()
+            if re.fullmatch(r"[0-9a-f]{7,40}", revision):
+                return revision
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue
+    return ""
+
+
 def clean(target):
     return clean_target(target)
 
@@ -134,24 +185,29 @@ class Api(Cases):
         return [{"name": n, "use": u, "found": f, "fix": x} for n, u, f, x in rows]
 
     def version(self):
-        state = DATA / "state.json"
-        current = ""
-        try:
-            current = json.loads(state.read_text(encoding="utf-8")).get("sha", "")
-        except (OSError, ValueError, AttributeError):
-            pass
+        project_root = Path(__file__).resolve().parent
+        current = read_local_revision(project_root, (DATA / "state.json", project_root / "state.json"))
         request = urllib.request.Request(
             f"https://github.com/{REPO}/commits.atom",
-            headers={"User-Agent": "OpenWorld/0.3", "Accept": "application/atom+xml"},
+            headers={"User-Agent": "OpenWorld/0.6", "Accept": "application/atom+xml"},
         )
         with urllib.request.urlopen(request, timeout=20) as response:
             entry = ElementTree.fromstring(response.read()).find("{http://www.w3.org/2005/Atom}entry")
         if entry is None:
             raise RuntimeError("GitHub did not return a latest commit entry.")
         latest_id = entry.findtext("{http://www.w3.org/2005/Atom}id") or ""
-        latest = latest_id.rsplit("/", 1)[-1]
+        latest = latest_id.rsplit("/", 1)[-1].strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{7,40}", latest):
+            raise RuntimeError("GitHub returned an unrecognised commit identifier.")
         notes = entry.findtext("{http://www.w3.org/2005/Atom}title") or "No release notes supplied."
-        return {"current": current[:7], "latest": latest[:7], "notes": notes.strip(), "update": bool(latest and current != latest)}
+        update = bool(current and current[:7] != latest[:7])
+        return {
+            "current": current[:7],
+            "latest": latest[:7],
+            "notes": notes.strip(),
+            "update": update,
+            "installed_known": bool(current),
+        }
 
     def update(self):
         raise RuntimeError("Automatic installation is not enabled yet. Download and review updates from the official GitHub repository.")
