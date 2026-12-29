@@ -29,7 +29,7 @@ SHELL_FILE = APP_ROOT / "app_shell.html"
 BRIDGE_API_METHODS = frozenset({
     "submit_job", "job_status", "cancel_job", "requirements", "version",
     "request_update", "wifi", "cases", "new_case", "pin_term", "unpin_term",
-    "case", "export", "evidence_detail", "background_processes", "interrupted_jobs",
+    "case", "export", "evidence_detail", "entity_detail", "background_processes", "interrupted_jobs",
     "resume_background_process", "resume_interrupted_processes",
     "stop_background_process", "open_external_url", "prepare_sqli",
     "submit_sqli",
@@ -164,6 +164,12 @@ class MainWindow(QMainWindow):
 
         self.bridge.openBrowserRequested.connect(self.open_browser)
         self.bridge.returnToAppRequested.connect(self.return_to_app)
+        self.browser.sendToLookupRequested.connect(
+            lambda url: self.send_browser_url_to_app("lookup", url)
+        )
+        self.browser.sendToSqliRequested.connect(
+            lambda url: self.send_browser_url_to_app("sqli", url)
+        )
         self.closeRequested.connect(self.close)
 
         self.shell_view.load(QUrl.fromLocalFile(str(SHELL_FILE)))
@@ -207,6 +213,17 @@ class MainWindow(QMainWindow):
                 "(window.returnFromNativeBrowser && window.returnFromNativeBrowser());"
             ),
         )
+
+    def send_browser_url_to_app(self, destination, url):
+        """Return the current Chromium page to a selected OpenWorld module."""
+        destination = "sqli" if destination == "sqli" else "lookup"
+        handoff = (
+            "window.prepareBrowserHandoff("
+            + json.dumps(destination) + ","
+            + json.dumps(str(url or "")) + ");"
+        )
+        self.shell_page.runJavaScript(handoff)
+        self.return_to_app()
 
     def closeEvent(self, event):
         self.bridge.close()
