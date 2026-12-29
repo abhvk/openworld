@@ -19,6 +19,10 @@
 - Added reversible entity merges with provenance transfer, relationship rewiring/coalescing, merge audit history and order-aware undo.
 - Preserved source aliases and routed subsequent observations to their canonical entity after merge.
 - Added migration for stable evidence target grouping keys so prior saved snapshots can participate in comparisons.
+- Added passive SQLi parameter discovery across page URLs, same-origin links, GET/POST forms, and observed document/XHR/fetch requests.
+- Added name-only JSON and URL-encoded body parameter inventory, sensitive-name exclusions, bounded same-origin filtering, and one-click inspection of neutral GET candidates.
+- Added inventory-only cookie names and custom X-* request-header names; their values are never retained.
+- Fixed SQLi URL normalization by using a defined local HTTP(S) normalizer with fragment and length validation.
 
 ## 0.5.0 — Full URL lookup, depth-limited crawl and case watchwords
 

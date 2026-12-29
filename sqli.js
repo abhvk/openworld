@@ -3,6 +3,14 @@ let activeSqliJob = null;
 let lastSqliEventId = 0;
 let sqliBusy = false;
 
+function normalizeSqliUrl(raw) {
+  const normalized = normalizeHandoffUrl(raw);
+  const url = new URL(normalized);
+  if (url.hash) throw new Error("Remove the URL fragment; it is not sent to the server.");
+  if (url.href.length > 2048) throw new Error("The SQLi endpoint URL must be 2048 characters or fewer.");
+  return url.href;
+}
+
 function sqliLog(message, timestamp) {
   const log = $("sqli-log");
   if (!log) return;
@@ -26,13 +34,75 @@ function updateSqliControls() {
   const loadedUrl = sqliAnalysis?.url || "";
   const pageMatches = Boolean(url && loadedUrl && (() => {
     try {
-      const a = new URL(normalizeBrowserUrl(url));
+      const a = new URL(normalizeSqliUrl(url));
       const b = new URL(loadedUrl);
       return a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
     } catch { return false; }
   })());
   $("sqli-run").disabled =
     !pageMatches || !$("sqli-authorized").checked || sqliBusy || Boolean(activeSqliJob);
+}
+
+function renderSqliDiscovery(discoveries) {
+  const host = $("sqli-discovery-rows");
+  if (!host) return;
+  const rows = discoveries.map(item => {
+    const tr = document.createElement("tr");
+    const source = tr.insertCell();
+    source.textContent = (item.sources || []).join(", ");
+    const method = tr.insertCell();
+    method.textContent = item.method || "";
+    const endpoint = tr.insertCell();
+    endpoint.textContent = item.endpoint || "";
+    endpoint.title = item.endpoint || "";
+    const parameters = tr.insertCell();
+    parameters.textContent = (item.parameters || []).map(parameter =>
+      parameter.name + (parameter.sensitive ? " · excluded" : "")
+    ).join(", ") || "—";
+    const assessment = tr.insertCell();
+    assessment.textContent = item.reason || (item.eligible ? "Eligible GET input" : "Inventory only");
+    assessment.className = item.eligible ? "ok" : "muted";
+    const action = tr.insertCell();
+
+    if (Array.isArray(item.eligible_fields) && item.eligible_fields.length) {
+      const selectButton = document.createElement("button");
+      selectButton.type = "button";
+      selectButton.textContent = "Select form fields";
+      selectButton.onclick = () => {
+        const firstForm = item.eligible_fields[0]?.form_index;
+        const selected = item.eligible_fields.filter(field => field.form_index === firstForm).slice(0, 5);
+        $("sqli-field-rows").querySelectorAll('input[type="checkbox"]').forEach(input => {
+          input.checked = selected.some(field =>
+            Number(input.dataset.formIndex) === Number(field.form_index) &&
+            Number(input.dataset.fieldIndex) === Number(field.field_index)
+          );
+        });
+        updateSqliSelectionLabel();
+        $("sqli-field-rows").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      };
+      action.append(selectButton);
+    } else if (item.candidate_url) {
+      const inspectButton = document.createElement("button");
+      inspectButton.type = "button";
+      inspectButton.textContent = "Inspect endpoint";
+      inspectButton.onclick = async () => {
+        $("sqli-field-rows").querySelectorAll('input[type="checkbox"]').forEach(input => {
+          input.checked = false;
+        });
+        $("sqli-url").value = item.candidate_url;
+        updateSqliSelectionLabel();
+        await loadSqliPage();
+      };
+      action.append(inspectButton);
+    } else {
+      action.textContent = "—";
+    }
+    return tr;
+  });
+  host.replaceChildren(...rows);
+  $("sqli-discovery-note").textContent = discoveries.length
+    ? discoveries.length + " same-origin endpoint(s) discovered from the page URL, links, forms and observed document/API requests. Parameter values are discarded; sensitive names are excluded from GET candidates. Discovery sends no test variations."
+    : "No query parameters or additional same-origin request parameters were found. Discovery is passive and does not send test requests.";
 }
 
 function renderSqliInventory(analysis) {
@@ -43,6 +113,12 @@ function renderSqliInventory(analysis) {
   $("sqli-visible-count").textContent = String(counts.visible_inputs || 0);
   $("sqli-hidden-count").textContent = String(counts.hidden_inputs || 0);
   $("sqli-testable-count").textContent = String(counts.testable_get_fields || 0);
+  const discoveries = Array.isArray(analysis?.discovered_parameters) ? analysis.discovered_parameters : [];
+  $("sqli-discovered-endpoint-count").textContent = String(discoveries.length);
+  $("sqli-discovered-param-count").textContent = String(
+    discoveries.reduce((total, item) => total + Number(item.parameter_count || 0), 0)
+  );
+  renderSqliDiscovery(discoveries);
 
   const forms = Array.isArray(analysis?.forms_detail) ? analysis.forms_detail : [];
   $("sqli-form-rows").replaceChildren(...forms.map(form => {
@@ -131,7 +207,7 @@ async function loadSqliPage() {
   if (!raw) return $("sqli-url").focus();
   let url;
   try {
-    url = normalizeBrowserUrl(raw);
+    url = normalizeSqliUrl(raw);
   } catch (error) {
     $("sqli-browser-status").textContent = error.message;
     return;
@@ -149,7 +225,8 @@ async function loadSqliPage() {
     sqliLog(
       "Loaded page for inspection: " + snapshot.url +
       " · " + (snapshot.analysis?.counts?.forms || 0) + " form(s), " +
-      (snapshot.analysis?.counts?.inputs || 0) + " input(s)."
+      (snapshot.analysis?.counts?.inputs || 0) + " input(s), " +
+      (snapshot.analysis?.counts?.discovered_endpoints || 0) + " discovered endpoint(s)."
     );
   } catch (error) {
     sqliAnalysis = null;
@@ -211,7 +288,7 @@ $("sqli-run").onclick = async () => {
   }
   if (!sqliAnalysis || !(() => {
     try {
-      const a = new URL(normalizeBrowserUrl(url));
+      const a = new URL(normalizeSqliUrl(url));
       const b = new URL(sqliAnalysis.url);
       return a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
     } catch { return false; }

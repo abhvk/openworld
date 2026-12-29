@@ -319,7 +319,7 @@
     <div id="sqli-workspace">
       <section class="sqli-main">
         <strong>Authorized page and endpoint assessment</strong>
-        <p>Enter an authorized page URL with or without query parameters. Load &amp; inspect uses the isolated Chromium inspector to inventory forms and controls. Query parameters can be tested directly; eligible same-origin GET-form fields can be selected below. No form is submitted by the scanner.</p>
+        <p>Enter an authorized page URL. Load &amp; inspect inventories same-origin URL parameters, links, forms and observed document/API requests. Discovery is passive: it records parameter names and locations without retaining values or sending test variations. Eligible GET inputs can then be selected for assessment.</p>
         <input id="sqli-url" type="url" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://your-site.example/search">
         <div class="tools">
           <button id="sqli-open-browser" type="button">Open in Browser</button>
@@ -336,10 +336,17 @@
           <div><strong id="sqli-visible-count">0</strong><span>Visible</span></div>
           <div><strong id="sqli-hidden-count">0</strong><span>Hidden</span></div>
           <div><strong id="sqli-testable-count">0</strong><span>GET fields eligible</span></div>
+          <div><strong id="sqli-discovered-endpoint-count">0</strong><span>Endpoints discovered</span></div>
+          <div><strong id="sqli-discovered-param-count">0</strong><span>Parameters discovered</span></div>
         </div>
         <h3>Detected forms</h3>
         <div class="sqli-table-scroll">
           <table><thead><tr><th>#</th><th>Method</th><th>Fields</th><th>Action / status</th></tr></thead><tbody id="sqli-form-rows"></tbody></table>
+        </div>
+        <h3>Automatic parameter discovery</h3>
+        <p id="sqli-discovery-note" class="browser-note">Load a page to discover same-origin endpoints and parameter names. Discovery does not run active tests.</p>
+        <div class="sqli-table-scroll">
+          <table><thead><tr><th>Source</th><th>Method</th><th>Endpoint</th><th>Parameter names</th><th>Assessment</th><th></th></tr></thead><tbody id="sqli-discovery-rows"></tbody></table>
         </div>
         <h3>Input inventory · select fields to test</h3>
         <p id="sqli-field-note" class="browser-note">Load a page to inspect controls. No live input values are read or displayed.</p>

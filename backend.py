@@ -275,7 +275,7 @@ class Api(Cases):
         return {"opened": True, "url": url}
 
     def prepare_sqli(self, target):
-        """Open a page in Playwright and return a screenshot plus form/input inventory."""
+        """Open a page in isolated Chromium and return a structured DOM/request inventory."""
         target = validate_scan_url(target)
         return self.browser.navigate(target)
 
