@@ -130,8 +130,6 @@ CREATE TABLE IF NOT EXISTS relationships (
 );
 CREATE INDEX IF NOT EXISTS idx_relationships_case
     ON relationships(case_id, relationship_type);
-CREATE INDEX IF NOT EXISTS idx_relationships_case_active
-    ON relationships(case_id, is_active, verification_status);
 
 CREATE TABLE IF NOT EXISTS entity_merge_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
