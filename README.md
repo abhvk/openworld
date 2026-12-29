@@ -4,7 +4,9 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 
 ## Current capabilities
 
-- Domain DNS, RDAP registration data, HTTP response headers and page-link collection
+- Domain DNS, RDAP registration data, HTTP response headers and full-URL inspection
+- Same-origin URL crawling through three link levels, with a 40-page cap and collected HTML
+- Case-level pinned words and phrases, retroactive page matching, highlighted HTML/text and map nodes
 - IP address RDAP enrichment and reverse lookup
 - Passive subdomain discovery through Certificate Transparency
 - MX, SPF/TXT and DMARC DNS record checks
@@ -20,8 +22,7 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 
 1. Install Python 3.10 or newer.
 2. Install dependencies: python -m pip install -r requirements.txt.
-3. Install Microsoft Edge for browser-based page inspection.
-4. Run python main.py.
+3. Run python main.py.
 
 The application stores job data under the current user's local application-data directory. Case findings continue to use the existing cases.sqlite3 database beside the project, so existing investigations are retained.
 
@@ -38,6 +39,12 @@ Use the application for public information and systems you own or are explicitly
 The SQLi Tester requires an explicit authorization acknowledgement and accepts one HTTP(S) endpoint URL with query parameters. It tests at most five parameters using a baseline request, a quote variation and a true/false condition pair. Requests are GET-only, bounded by response-size and timeout limits, and do not use cookies or authentication headers. Use a read-only endpoint: an application that performs state changes on GET requests could still have side effects. The scanner does not crawl, submit forms, bypass access controls, change data, or extract database contents. URLs saved into case labels have query values redacted.
 
 A reported indicator is not proof of exploitability; confirm it manually in a controlled test environment. A scan with no indicators does not establish that an endpoint is secure. Do not include credentials, session identifiers, API keys or other secrets in the URL. Use only endpoints you own or are explicitly authorized to test.
+
+## URL lookup and case watchwords
+
+The Lookup field accepts a domain, IP address or full HTTP(S) URL, including a path and all query parameters. OpenWorld splits the URL into scheme, host, port, path and query values. Domain/IP tools use the hostname; HTTP headers and URL crawling use the complete URL. URL crawling follows same-origin HTML links to a maximum depth of three and a maximum of 40 pages. It is GET-only, does not submit forms or use authentication, and does not follow links to other origins. Some sites assign side effects to GET URLs, so crawl only systems you are authorized to inspect.
+
+Each case can store pinned words or phrases. OpenWorld checks these against the saved HTML source and extracted page text for all crawled pages in that case. Adding a new pinned term rechecks existing crawls; matching pages are highlighted in the case page list and on the relationship map. Pinned terms and page HTML remain in the existing case database. Case exports include highlighted matches.
 
 ## Updates
 

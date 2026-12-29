@@ -10,6 +10,57 @@ function drawHistory() {
   }));
   localStorage.setItem("history", JSON.stringify(past));
 }
+function updateLookupBreakdown() {
+  const input = $("target");
+  const box = $("url-breakdown");
+  const raw = input.value.trim();
+  if (!raw) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  let candidate = raw.startsWith("//") ? "https:" + raw :
+    (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : "https://" + raw);
+  try {
+    const url = new URL(candidate);
+    if (!["http:", "https:"].includes(url.protocol) || !url.hostname) throw new Error("unsupported");
+    const parts = [
+      ["Protocol", url.protocol.replace(":", "")],
+      ["Host", url.hostname],
+      ["Port", url.port || (url.protocol === "https:" ? "443 (default)" : "80 (default)")],
+      ["Path", url.pathname || "/"]
+    ];
+    const addPart = (label, value, className = "") => {
+      const item = document.createElement("span");
+      item.className = "url-part " + className;
+      const key = document.createElement("b");
+      key.textContent = label;
+      const val = document.createElement("span");
+      val.textContent = value;
+      item.append(key, val);
+      box.append(item);
+    };
+    box.replaceChildren();
+    parts.forEach(([label, value]) => addPart(label, value));
+    const params = [...url.searchParams.entries()];
+    addPart("Query parameters", String(params.length), "url-params-count");
+    params.forEach(([key, value], index) =>
+      addPart("Param " + (index + 1), key + " = " + value, "url-query-param"));
+    if (url.hash) addPart("Fragment", url.hash);
+    box.hidden = false;
+  } catch {
+    box.replaceChildren();
+    const note = document.createElement("span");
+    note.className = "url-part url-invalid";
+    note.textContent = "URL components will appear when a valid domain, IP or HTTP(S) URL is entered.";
+    box.append(note);
+    box.hidden = false;
+  }
+}
+
+$("target").addEventListener("input", updateLookupBreakdown);
+updateLookupBreakdown();
+
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function run(tool, label) {
@@ -42,7 +93,24 @@ async function run(tool, label) {
       if (!current) throw new Error("The background job could not be found.");
       status.textContent = current.status.toUpperCase() + " · " + current.progress + "%";
       if (current.status === "completed") {
-        out.textContent = current.output || "(No output)";
+        if (tool === "page") {
+          try {
+            const crawl = JSON.parse(current.output || "{}");
+            const rows = (crawl.pages || []).map(page =>
+              "  [depth " + page.depth + "] HTTP " + page.status + " · " +
+              (page.title || "(untitled)") + "\\n  " + page.url +
+              (page.matches?.length ? "\\n  PINNED MATCH: " + page.matches.join(", ") : "")
+            );
+            out.textContent = "Crawled " + (crawl.pages_crawled || 0) +
+              " page(s) through depth " + crawl.max_depth +
+              " · " + (crawl.matched_pages || 0) + " page(s) matched pinned terms.\\n\\n" +
+              rows.join("\\n\\n") + "\\n\\n" + (crawl.limitations || "");
+          } catch {
+            out.textContent = current.output || "(No output)";
+          }
+        } else {
+          out.textContent = current.output || "(No output)";
+        }
         past = [target, ...past.filter(t => t !== target)].slice(0, 20);
         drawHistory();
         cancel.hidden = true;
