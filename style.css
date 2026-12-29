@@ -384,3 +384,45 @@ button:disabled { opacity: .5; cursor: default; }
 @media (max-width: 760px) {
   .case-activity-row { flex-direction: column; gap: 4px; }
 }
+
+
+/* Entity Intelligence workspace: table-first, bounded graph exploration. */
+.lookup-actions { margin: 8px 0; }
+.map-graph-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:8px 0; flex-wrap:wrap; }
+#map { transform-origin: top left; }
+.intel-kpis { display:grid; grid-template-columns:repeat(4,minmax(110px,1fr)); gap:8px; margin:12px 0; }
+.intel-kpis > div { padding:10px 12px; border:1px solid #2d3846; background:#121820; display:flex; flex-direction:column; gap:6px; }
+.intel-kpis span { color:#8b9aa7; font-size:10px; letter-spacing:.08em; }
+.intel-kpis strong { color:#e8edf2; font:600 22px "Cascadia Code",Consolas,monospace; }
+.intel-toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:10px 0 0; }
+#intel-search { min-width:260px; flex:1 1 320px; }
+#intel-entity-type,#intel-relation-type { min-width:160px; max-width:210px; }
+.intel-view-switch { margin:0; border-bottom:0; }
+.intel-view-switch button { min-height:34px; padding:7px 10px; font-size:11px; }
+.intel-panel { margin:0 0 12px; border:1px solid #2d3846; background:#121820; }
+.intel-panel-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 11px; border-bottom:1px solid #2d3846; }
+.intel-panel-heading strong { color:#35d0ba; font-size:13px; }
+.intel-entity-table { min-width:1120px; }
+.intel-entity-table td:nth-child(2),.intel-entity-table td:nth-child(6),.intel-entity-table td:nth-child(7) { white-space:nowrap; }
+.intel-detail-panel { margin:12px 0; padding:12px; border:1px solid #35d0ba; background:#101a20; }
+.intel-detail-panel > header { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
+.intel-detail-panel h3 { margin:0; color:#35d0ba; font-size:14px; overflow-wrap:anywhere; }
+.intel-detail-panel h4 { margin:14px 0 6px; color:#cbd5df; font-size:12px; }
+.intel-graph-viewport { width:100%; height:560px; overflow:auto; border:1px solid #26303b; background:#0b1016; }
+#intel-graph { display:block; width:1100px; height:720px; max-width:none; background:transparent; transform-origin:top left; }
+#intel-graph .intel-edge { stroke:#526273; stroke-width:1.5; }
+#intel-graph .intel-node rect { fill:#18222c; stroke:#3a4857; stroke-width:1.2; }
+#intel-graph .intel-node.selected rect { fill:#14332f; stroke:#35d0ba; stroke-width:2; }
+#intel-graph .intel-node { cursor:pointer; }
+#intel-graph .intel-node:hover rect { stroke:#35d0ba; stroke-width:2; }
+#intel-graph .intel-node-title { fill:#e8edf2; font:600 12px "Segoe UI",sans-serif; }
+#intel-graph .intel-node-type { fill:#9eabb8; font:10px "Cascadia Code",Consolas,monospace; }
+#intel-graph .intel-edge-label { fill:#9eabb8; font:10px "Segoe UI",sans-serif; }
+.intel-detail-panel .case-table-scroll { max-height:250px; }
+@media (max-width:760px) {
+  .intel-kpis { grid-template-columns:repeat(2,minmax(110px,1fr)); }
+  .intel-toolbar > select { flex:1 1 140px; max-width:none; }
+  .intel-view-switch { width:100%; }
+  .intel-view-switch button { flex:1; }
+  .map-graph-toolbar { align-items:flex-start; }
+}
