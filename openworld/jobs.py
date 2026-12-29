@@ -20,13 +20,6 @@ class JobManager:
         initialize()
         now = self._now()
         with connection() as db:
-            # Email account-presence checks contact third-party services. Never
-            # replay an interrupted check automatically after an app restart.
-            db.execute(
-                "UPDATE jobs SET status='cancelled', progress=0, error=?, updated_at=? "
-                "WHERE tool='holehe' AND status IN ('queued','running','cancelling')",
-                ("Interrupted by application restart; not automatically rerun.", now),
-            )
             db.execute("UPDATE jobs SET status='queued', progress=0, error='', updated_at=? WHERE status IN ('running','cancelling')", (now,))
             queued = db.execute("SELECT id FROM jobs WHERE status='queued' ORDER BY created_at LIMIT ?", (self.MAX_OUTSTANDING,)).fetchall()
         for row in queued:
@@ -126,12 +119,7 @@ class JobManager:
                 self._set(job_id, status="cancelled", message="Cancelled before execution")
                 return
             self._set(job_id, status="running", progress=1, message="Worker started")
-            if row["tool"] == "holehe_install":
-                def report(message, progress=None):
-                    self._set(job_id, progress=progress, message=str(message)[:1600])
-                result = self.runner(row["tool"], row["target"], row["case_id"], cancelled, report)
-            else:
-                result = self.runner(row["tool"], row["target"], row["case_id"], cancelled)
+            result = self.runner(row["tool"], row["target"], row["case_id"], cancelled)
             if cancelled.is_set():
                 self._set(job_id, status="cancelled", message="Cancellation acknowledged")
             else:
