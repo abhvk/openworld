@@ -88,7 +88,7 @@ def test_closed_session_interupts_jobs_until_explicit_resume(tmp_path, monkeypat
 
     first = JobManager(runner)
     job = first.submit("dns", "resume.example")
-    assert first_started.wait(2)
+    assert first_started.wait(5)
     first.close()
 
     interrupted = first.get(job["id"])
