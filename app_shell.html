@@ -88,6 +88,42 @@
         <svg id="map" viewBox="0 0 1100 760" role="img" aria-label="Case relationship map"></svg>
       </div>
     </section>
+    <section class="case-intel-section">
+      <header><h3>Evidence vault</h3><span id="evidence-summary" class="case-intel-meta">No evidence loaded.</span></header>
+      <p class="case-intel-note">Each saved lookup is preserved as a compressed snapshot with its collection time and SHA-256 integrity hash. Evidence records are immutable; later observations create new records.</p>
+      <div class="case-table-scroll">
+        <table class="case-intel-table">
+          <thead><tr><th>Reference</th><th>Source</th><th>Target</th><th>Collected</th><th>Size</th><th>SHA-256</th><th>Integrity</th><th></th></tr></thead>
+          <tbody id="case-evidence-rows"></tbody>
+        </table>
+      </div>
+      <details id="evidence-detail-panel" class="evidence-detail" hidden>
+        <summary id="evidence-detail-title">Selected evidence</summary>
+        <p id="evidence-detail-meta" class="case-intel-note"></p>
+        <pre id="evidence-detail-content"></pre>
+      </details>
+    </section>
+    <section class="case-intel-section">
+      <header><h3>Entity register</h3><span id="entity-summary" class="case-intel-meta">No entities indexed.</span></header>
+      <input id="entity-search" type="search" placeholder="Filter domains, IPs, URLs and email addresses...">
+      <div class="case-table-scroll">
+        <table class="case-intel-table">
+          <thead><tr><th>Type</th><th>Entity</th><th>Observations</th><th>First seen</th><th>Last seen</th></tr></thead>
+          <tbody id="case-entity-rows"></tbody>
+        </table>
+      </div>
+      <h4>Relationships</h4>
+      <div class="case-table-scroll">
+        <table class="case-intel-table">
+          <thead><tr><th>Source entity</th><th>Relationship</th><th>Target entity</th><th>Evidence</th><th>Confidence</th></tr></thead>
+          <tbody id="case-relationship-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="case-intel-section">
+      <header><h3>Case activity</h3><span id="case-activity-summary" class="case-intel-meta">No activity.</span></header>
+      <div id="case-activity-list" class="case-activity-list"></div>
+    </section>
     <div id="findings"></div>
     <div id="case-pages"></div>
   </div>
