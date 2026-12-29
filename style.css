@@ -67,3 +67,5 @@ button:disabled { opacity: .5; cursor: default; }
 .sqli-console-title { display: flex; justify-content: space-between; gap: 12px; padding: 8px 11px; border-bottom: 1px solid #26303b; color: #35d0ba; font: 11px "Cascadia Code", Consolas, monospace; letter-spacing: .04em; }
 #sqli-state { color: #8b9aa7; }
 #sqli-log { min-height: 150px; max-height: 280px; overflow: auto; margin: 0; padding: 11px; color: #b8c8cf; background: transparent; font: 12px/1.55 "Cascadia Code", Consolas, monospace; }
+
+.lookup-note { color: #8b9aa7; font-size: 12px; margin: 7px 0 10px; }

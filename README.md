@@ -28,7 +28,7 @@ The application stores job data under the current user's local application-data 
 
 ## Background execution
 
-Network lookups run in a bounded I/O pool. Browser inspection runs in a separate, smaller pool so slow page loads do not block DNS and RDAP tasks. Jobs are persisted before execution and queued/running jobs are recovered on application restart. Individual network operations use explicit timeouts. Cancellation is cooperative: a currently executing operating-system or network call may finish or time out before cancellation is acknowledged.
+Network lookups run in a bounded I/O pool. Depth-limited URL crawling runs in a separate, smaller pool so page retrieval does not block DNS and RDAP tasks. Jobs are persisted before execution and queued/running jobs are recovered on application restart. Individual network operations use explicit timeouts. Cancellation is cooperative: a currently executing operating-system or network call may finish or time out before cancellation is acknowledged.
 
 ## Safety and scope
 
