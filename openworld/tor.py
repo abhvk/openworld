@@ -72,9 +72,9 @@ def proxy_listener_available(settings, timeout=0.8):
             return False
         with socket.create_connection((clean["host"], clean["port"]), timeout=timeout) as connection:
             connection.settimeout(timeout)
-            connection.sendall(b"\\x05\\x01\\x00")
+            connection.sendall(b"\x05\x01\x00")
             response = connection.recv(2)
-            return response == b"\\x05\\x00"
+            return response == b"\x05\x00"
     except (OSError, ValueError, TypeError):
         return False
 
