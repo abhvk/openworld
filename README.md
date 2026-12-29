@@ -30,6 +30,8 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 4. Run python main.py. The launcher resolves its own folder, so it can also be started from a shortcut or another working directory.
 5. The native browser uses Qt WebEngine bundled with PySide6. On first SQLi page inspection, OpenWorld installs the separate Playwright Chromium runtime if it is missing; this requires an internet connection.
 
+`app_shell.html` is the canonical application shell loaded by Qt. `index.html` is retained as a tiny redirect for older installed launchers that still validate that legacy filename; it is not loaded by the current desktop host.
+
 The application stores job data under the current user's local application-data directory. Case findings continue to use the existing cases.sqlite3 database beside the project, so existing investigations are retained.
 
 ## Background execution
