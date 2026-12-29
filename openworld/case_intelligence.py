@@ -1391,6 +1391,12 @@ def load_case_intelligence(db, case_id: int) -> dict:
         """
         SELECT m.id,m.source_entity_id,m.target_entity_id,m.merged_at,m.undone_at,
                source.value AS source_value,target.value AS target_value,
+               CASE WHEN m.undone_at<>'' THEN 0 WHEN EXISTS (
+                   SELECT 1 FROM entity_merge_history later
+                   WHERE later.case_id=m.case_id AND later.id>m.id AND later.undone_at=''
+                     AND (later.source_entity_id IN (m.source_entity_id,m.target_entity_id)
+                          OR later.target_entity_id IN (m.source_entity_id,m.target_entity_id))
+               ) THEN 0 ELSE 1 END AS can_undo,
                m.copied_evidence_ids_json,m.relationship_map_json
         FROM entity_merge_history m
         JOIN entities source ON source.id=m.source_entity_id AND source.case_id=m.case_id
@@ -1408,7 +1414,8 @@ def load_case_intelligence(db, case_id: int) -> dict:
         "target_value": row["target_value"],
         "merged_at": row["merged_at"],
         "undone_at": row["undone_at"],
-        "can_undo": not bool(row["undone_at"]),
+        "can_undo": bool(row["can_undo"]),
+        "undo_blocked": not bool(row["can_undo"]) and not bool(row["undone_at"]),
     } for row in merge_rows]
 
 
