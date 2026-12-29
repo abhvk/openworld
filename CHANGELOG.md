@@ -14,6 +14,10 @@
 - Added historical snapshot comparisons for DNS addresses, subdomains, HTTP headers, crawled pages and TLS certificate metadata.
 - Added a case-scoped change timeline with filters, evidence-linked side-by-side snapshot inspection and conservative "not observed" semantics.
 - Added a verified TLS certificate lookup for leaf fingerprint, identity, validity, SANs and negotiated connection metadata.
+- Added entity verification states and investigator notes, including case-scoped review and relationship status controls.
+- Added manually created evidence-backed relationships and a high-similarity duplicate review queue for domain and email entities.
+- Added reversible entity merges with provenance transfer, relationship rewiring/coalescing, merge audit history and order-aware undo.
+- Preserved source aliases and routed subsequent observations to their canonical entity after merge.
 - Added migration for stable evidence target grouping keys so prior saved snapshots can participate in comparisons.
 
 ## 0.5.0 — Full URL lookup, depth-limited crawl and case watchwords
