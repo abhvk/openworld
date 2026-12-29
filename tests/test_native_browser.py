@@ -70,3 +70,32 @@ def test_browser_search_settings_have_bounded_defaults():
     assert BROWSER_SETTINGS_DEFAULTS["max_link_pages"] == 100
     assert 1 <= BROWSER_SETTINGS_DEFAULTS["link_concurrency"] <= 8
     assert {"Google", "DuckDuckGo", "Bing", "Brave", "Startpage"} <= set(SEARCH_ENGINES)
+
+
+def test_address_bar_uses_the_selected_search_engine():
+    from openworld.native_browser import resolve_browser_input
+
+    assert resolve_browser_input("open source osint platform", "Google") == (
+        "https://www.google.com/search?q=open%20source%20osint%20platform"
+    )
+    assert resolve_browser_input("open source osint platform", "Brave") == (
+        "https://search.brave.com/search?q=open%20source%20osint%20platform"
+    )
+
+
+def test_address_bar_keeps_web_addresses_and_onion_scheme():
+    from openworld.native_browser import resolve_browser_input
+
+    assert resolve_browser_input("example.com/reports") == "https://example.com/reports"
+    assert resolve_browser_input("examplev3.onion") == "http://examplev3.onion"
+    assert resolve_browser_input("https://example.com/a") == "https://example.com/a"
+
+
+def test_browser_search_settings_have_bounded_defaults():
+    from openworld.native_browser import BROWSER_SETTINGS_DEFAULTS, SEARCH_ENGINES
+
+    assert BROWSER_SETTINGS_DEFAULTS["same_host_only"] is True
+    assert BROWSER_SETTINGS_DEFAULTS["parallel_link_search"] is False
+    assert BROWSER_SETTINGS_DEFAULTS["max_link_pages"] == 100
+    assert 1 <= BROWSER_SETTINGS_DEFAULTS["link_concurrency"] <= 8
+    assert {"Google", "DuckDuckGo", "Bing", "Brave", "Startpage"} <= set(SEARCH_ENGINES)
