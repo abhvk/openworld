@@ -260,3 +260,64 @@ def test_browser_diagnostic_url_redacts_query_values():
     assert "abc123" not in safe
     assert "private" not in safe
     assert "%5Bredacted%5D" in safe
+
+
+def test_browser_interact_batches_inputs_and_maps_screenshot_coordinates():
+    from openworld.services.browser import PlaywrightBrowser
+
+    class FakeMouse:
+        def __init__(self):
+            self.clicks = []
+            self.scrolls = []
+
+        def click(self, x, y):
+            self.clicks.append((x, y))
+
+        def wheel(self, x, y):
+            self.scrolls.append((x, y))
+
+    class FakeKeyboard:
+        def __init__(self):
+            self.pressed = []
+            self.typed = []
+
+        def press(self, key):
+            self.pressed.append(key)
+
+        def insert_text(self, value):
+            self.typed.append(value)
+
+    class FakePage:
+        url = "https://example.com/"
+        viewport_size = {"width": 1280, "height": 800}
+
+        def __init__(self):
+            self.mouse = FakeMouse()
+            self.keyboard = FakeKeyboard()
+            self.delays = []
+
+        def wait_for_timeout(self, delay):
+            self.delays.append(delay)
+
+    browser = object.__new__(PlaywrightBrowser)
+    browser._page = FakePage()
+    browser._ensure = lambda: None
+    browser._snapshot_internal = lambda refresh_analysis=True: {
+        "url": browser._page.url,
+        "analysis_refreshed": refresh_analysis,
+    }
+
+    result = browser._interact_internal([
+        {"type": "click", "x": 640, "y": 400, "width": 2560, "height": 1600},
+        {"type": "type", "text": "hello"},
+        {"type": "press", "key": "Enter"},
+        {"type": "scroll", "delta_x": 0, "delta_y": 120},
+    ])
+
+    assert browser._page.mouse.clicks == [(320, 200)]
+    assert browser._page.keyboard.typed == ["hello"]
+    assert browser._page.keyboard.pressed == ["Enter"]
+    assert browser._page.mouse.scrolls == [(0.0, 120.0)]
+    assert result["actions_applied"] == 4
+    assert result["analysis_refreshed"] is True
+    assert result["interaction_errors"] == []
