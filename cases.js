@@ -871,7 +871,18 @@ async function inspectIntelEntity(entityId) {
     $("intel-detail-title").textContent = entity.entity_type.toUpperCase() + " · " + entity.value;
     $("intel-detail-meta").textContent =
       entity.observations + " observation(s) · " + detail.evidence.length + " supporting evidence record(s) · " +
-      entity.first_seen + " to " + entity.last_seen;
+      entity.first_seen + " to " + entity.last_seen +
+      (entity.merged_into_value ? " · merged into " + entity.merged_into_value : "") +
+      " · " + String(entity.verification_status || "unverified").toUpperCase();
+    $("intel-entity-review-status").value = entity.verification_status || "unverified";
+    $("intel-entity-review-note").value = entity.verification_note || "";
+    $("intel-entity-review-status").disabled = Boolean(entity.merged_into_id);
+    $("intel-entity-review-note").disabled = Boolean(entity.merged_into_id);
+    $("intel-entity-review-save").disabled = Boolean(entity.merged_into_id);
+    $("intel-entity-review-message").textContent = entity.merged_into_value
+      ? "This is a retained merge alias. Review the canonical entity instead."
+      : (entity.verification_updated_at ? "Last reviewed: " + entity.verification_updated_at : "Automatically extracted entities begin as unverified.");
+    populateManualRelationshipControls(entity);
     if (!detail.evidence.length) {
       const row = document.createElement("tr");
       appendCell(row, "No direct evidence observation is linked to this entity.", "table-empty");
@@ -894,7 +905,7 @@ async function inspectIntelEntity(entityId) {
     if (!detail.relationships.length) {
       const row = document.createElement("tr");
       appendCell(row, "No connected relationships are recorded for this entity.", "table-empty");
-      row.firstChild.colSpan = 6;
+      row.firstChild.colSpan = 7;
       $("intel-detail-relationships").append(row);
     } else {
       detail.relationships.forEach(item => {
@@ -904,8 +915,17 @@ async function inspectIntelEntity(entityId) {
         appendCell(row, item.target_type + " · " + item.target_value, "case-url-cell");
         appendCell(row, "OW-E" + item.evidence_id, "mono");
         appendCell(row, Math.round(Number(item.confidence) * 100) + "%", "mono");
+        appendCell(row, String(item.verification_status || "unverified").toUpperCase(),
+          "review-state " + (item.verification_status || "unverified"));
         const action = document.createElement("td");
         action.append(intelActionButton("Inspect", () => intelOpenEvidence(item.evidence_id)));
+        if (Number(item.is_active) === 1) {
+          action.append(intelActionButton("Confirm", () => saveRelationshipVerification(item.id, "confirmed", item.verification_note || "")));
+          action.append(intelActionButton("Dispute", () => saveRelationshipVerification(item.id, "disputed", item.verification_note || "")));
+          action.append(intelActionButton("Remove", () => setRelationshipActive(item.id, false)));
+        } else {
+          action.append(intelActionButton("Restore", () => setRelationshipActive(item.id, true)));
+        }
         row.append(action);
         $("intel-detail-relationships").append(row);
       });
@@ -917,6 +937,198 @@ async function inspectIntelEntity(entityId) {
     $("intel-detail-meta").textContent = error.message;
   }
 }
+
+function populateManualRelationshipControls(entity) {
+  const entities = (currentIntelData?.entities || []).filter(item =>
+    !item.merged_into_id && Number(item.id) !== Number(entity.id)
+  );
+  const targetSelect = $("intel-link-target");
+  const priorTarget = targetSelect.value;
+  targetSelect.replaceChildren(
+    new Option("Choose related entity", ""),
+    ...entities.map(item => new Option(
+      String(item.entity_type).toUpperCase() + " · " + item.value, String(item.id)
+    ))
+  );
+  targetSelect.value = entities.some(item => String(item.id) === priorTarget)
+    ? priorTarget : (entities[0] ? String(entities[0].id) : "");
+
+  const evidence = (currentIntelData?.evidence || []).filter(item => item.integrity === "verified");
+  const evidenceSelect = $("intel-link-evidence");
+  const priorEvidence = evidenceSelect.value;
+  evidenceSelect.replaceChildren(
+    new Option("Choose supporting evidence", ""),
+    ...evidence.map(item => new Option(
+      item.ref + " · " + item.source_tool + " · " + item.collected_at, String(item.id)
+    ))
+  );
+  evidenceSelect.value = evidence.some(item => String(item.id) === priorEvidence)
+    ? priorEvidence : (evidence[0] ? String(evidence[0].id) : "");
+  $("intel-link-create").disabled = !entities.length || !evidence.length || Boolean(entity.merged_into_id);
+}
+
+async function refreshEntityReviewData(selectedEntityId = 0) {
+  const id = caseId();
+  if (!id) return;
+  currentIntelData = await api().case(id);
+  renderIntelTables();
+  if (selectedEntityId) await inspectIntelEntity(selectedEntityId);
+}
+
+async function saveEntityVerification(entityId, status, note = "") {
+  const id = caseId();
+  if (!id) return;
+  try {
+    await api().set_entity_verification(id, Number(entityId), status, note);
+    await refreshEntityReviewData(Number(entityId) === Number(selectedIntelEntityId) ? Number(entityId) : 0);
+  } catch (error) {
+    $("intel-case-status").textContent = "Entity review failed: " + error.message;
+  }
+}
+
+async function saveRelationshipVerification(relationshipId, status, note = "") {
+  const id = caseId();
+  if (!id) return;
+  try {
+    await api().set_relationship_verification(id, Number(relationshipId), status, note);
+    await refreshEntityReviewData(selectedIntelEntityId);
+  } catch (error) {
+    $("intel-case-status").textContent = "Relationship review failed: " + error.message;
+  }
+}
+
+async function setRelationshipActive(relationshipId, active) {
+  const id = caseId();
+  if (!id) return;
+  if (!active && !window.confirm("Remove this relationship from the active map? The evidence-backed record will be retained and can be restored.")) return;
+  try {
+    await api().set_relationship_active(id, Number(relationshipId), Boolean(active));
+    await refreshEntityReviewData(selectedIntelEntityId);
+  } catch (error) {
+    $("intel-case-status").textContent = "Relationship update failed: " + error.message;
+  }
+}
+
+function renderIntelDuplicates() {
+  const data = currentIntelData || {};
+  const candidates = data.duplicate_suggestions || [];
+  const body = $("intel-duplicate-rows");
+  if (!body) return;
+  $("intel-duplicate-summary").textContent = candidates.length
+    ? candidates.length + " possible pair(s) · review evidence before merging"
+    : "No high-similarity candidates found.";
+  body.replaceChildren();
+  if (!candidates.length) {
+    const row = document.createElement("tr");
+    appendCell(row, "No candidate pairs meet the conservative similarity threshold.", "table-empty");
+    row.firstChild.colSpan = 6;
+    body.append(row);
+  } else {
+    candidates.forEach(item => {
+      const row = document.createElement("tr");
+      appendCell(row, String(item.entity_a_type || "").toUpperCase());
+      appendCell(row, item.entity_a_value, "case-url-cell");
+      appendCell(row, item.entity_b_value, "case-url-cell");
+      appendCell(row, (Number(item.similarity) * 100).toFixed(1) + "%", "mono");
+      appendCell(row, (item.entity_a_evidence_count || 0) + " / " + (item.entity_b_evidence_count || 0), "mono");
+      const actions = document.createElement("td");
+      actions.append(intelActionButton("Inspect A", () => inspectIntelEntity(item.entity_a_id)));
+      actions.append(intelActionButton("Inspect B", () => inspectIntelEntity(item.entity_b_id)));
+      actions.append(intelActionButton("Merge A → B", () => confirmEntityMerge(item.entity_a_id, item.entity_b_id, item.entity_a_value, item.entity_b_value)));
+      actions.append(intelActionButton("Merge B → A", () => confirmEntityMerge(item.entity_b_id, item.entity_a_id, item.entity_b_value, item.entity_a_value)));
+      row.append(actions);
+      body.append(row);
+    });
+  }
+
+  const mergeBody = $("intel-merge-rows");
+  const history = data.merge_history || [];
+  mergeBody.replaceChildren();
+  if (!history.length) {
+    const row = document.createElement("tr");
+    appendCell(row, "No entity merges have been performed in this case.", "table-empty");
+    row.firstChild.colSpan = 5;
+    mergeBody.append(row);
+  } else {
+    history.forEach(item => {
+      const row = document.createElement("tr");
+      appendCell(row, item.source_value, "case-url-cell");
+      appendCell(row, item.target_value, "case-url-cell");
+      appendCell(row, item.merged_at || "—");
+      appendCell(row, item.undone_at ? "UNDONE" : "ACTIVE", "review-state " + (item.undone_at ? "unverified" : "confirmed"));
+      const actions = document.createElement("td");
+      if (item.can_undo) {
+        actions.append(intelActionButton("Undo merge", () => undoEntityMerge(item.id, item.source_value, item.target_value)));
+      } else {
+        actions.textContent = "Audit retained";
+      }
+      row.append(actions);
+      mergeBody.append(row);
+    });
+  }
+}
+
+async function confirmEntityMerge(sourceId, targetId, sourceValue, targetValue) {
+  if (!window.confirm(
+    "Merge " + sourceValue + " into " + targetValue + "?\n\n" +
+    "Evidence observations and relationships will be copied or rewired to the canonical entity. " +
+    "The original entity and evidence records will be retained, and this merge can be undone."
+  )) return;
+  try {
+    const result = await api().merge_entities(caseId(), Number(sourceId), Number(targetId));
+    await refreshEntityReviewData(Number(targetId));
+    $("intel-case-status").textContent = "Merge recorded · " + result.rewired_relationship_count +
+      " relationship(s) reviewed. Original records retained.";
+  } catch (error) {
+    $("intel-case-status").textContent = "Entity merge failed: " + error.message;
+  }
+}
+
+async function undoEntityMerge(mergeId, sourceValue, targetValue) {
+  if (!window.confirm("Undo merge of " + sourceValue + " into " + targetValue + "? Original relationship states and evidence links will be restored.")) return;
+  try {
+    await api().undo_entity_merge(caseId(), Number(mergeId));
+    await refreshEntityReviewData();
+    $("intel-case-status").textContent = "Merge undone. Original entity and relationship records restored.";
+  } catch (error) {
+    $("intel-case-status").textContent = "Undo failed: " + error.message;
+  }
+}
+
+$("intel-entity-review-save").onclick = async () => {
+  if (!selectedIntelEntityId) return;
+  const status = $("intel-entity-review-status").value;
+  const note = $("intel-entity-review-note").value;
+  try {
+    await api().set_entity_verification(caseId(), selectedIntelEntityId, status, note);
+    $("intel-entity-review-message").textContent = "Review saved.";
+    await refreshEntityReviewData(selectedIntelEntityId);
+  } catch (error) {
+    $("intel-entity-review-message").textContent = error.message;
+  }
+};
+
+$("intel-link-create").onclick = async () => {
+  const sourceId = Number(selectedIntelEntityId);
+  const targetId = Number($("intel-link-target").value);
+  const evidenceId = Number($("intel-link-evidence").value);
+  const type = $("intel-link-type").value;
+  const note = $("intel-link-note").value;
+  if (!sourceId || !targetId || !evidenceId) {
+    $("intel-link-message").textContent = "Choose a target entity and verified supporting evidence.";
+    return;
+  }
+  try {
+    await api().create_manual_relationship(caseId(), sourceId, targetId, type, evidenceId, note);
+    $("intel-link-message").textContent = "Confirmed relationship created and linked to evidence.";
+    $("intel-link-note").value = "";
+    await refreshEntityReviewData(sourceId);
+  } catch (error) {
+    $("intel-link-message").textContent = error.message;
+  }
+};
+
+$("intel-link-target").addEventListener("change", () => {});
 $("intel-detail-close").onclick = () => { $("intel-detail-panel").hidden = true; };
 $("intel-search").addEventListener("input", renderIntelTables);
 $("intel-entity-type").addEventListener("change", renderIntelTables);
