@@ -19,7 +19,7 @@ from openworld.services.url_crawler import normalize_http_url
 MAX_INSPECTED_FIELDS = 200
 MAX_SCAN_FIELDS = 5
 SENSITIVE_NAME = re.compile(
-    r"(?:csrf|xsrf|nonce|token|session|password|passwd|secret|authorization|auth|api.?key|cookie|captcha|signature)",
+    r"(?:csrf|xsrf|nonce|token|session|password|passwd|secret|authorization|(?:^|[_-])auth(?:$|[_-])|api.?key|cookie|captcha|signature)",
     re.I,
 )
 TESTABLE_TYPES = {"text", "search", "number"}
@@ -298,6 +298,17 @@ class PlaywrightBrowser:
                     field["test_note"] = "Disabled field; inventory-only."
                 else:
                     field["test_note"] = "No usable field name."
+        # Mirror form eligibility onto the flattened browser inventory.
+        candidates = {
+            (form["index"], field["field_index"]): field
+            for form in analysis.get("forms_detail", [])
+            for field in form.get("fields", [])
+        }
+        for field in analysis.get("fields", []):
+            candidate = candidates.get((field.get("form_index"), field.get("field_index")))
+            if candidate:
+                field["testable"] = candidate.get("testable", False)
+                field["test_note"] = candidate.get("test_note", "")
         counts = analysis.setdefault("counts", {})
         counts["testable_get_fields"] = sum(
             1 for form in analysis.get("forms_detail", [])
