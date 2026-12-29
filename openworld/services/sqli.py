@@ -16,6 +16,10 @@ from openworld.services.validation import clean_target
 MAX_URL_LENGTH = 2048
 MAX_PARAMETERS = 5
 MAX_RESPONSE_BYTES = 512 * 1024
+_SENSITIVE_PARAMETER = re.compile(
+    r"(?:csrf|xsrf|nonce|token|session|password|passwd|secret|authorization|(?:^|[_-])auth(?:$|[_-])|api.?key|cookie|captcha|signature)",
+    re.I,
+)
 REQUEST_TIMEOUT = 7
 
 _ERROR_PATTERNS = (
@@ -34,7 +38,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def validate_scan_url(value: str) -> str:
-    """Validate a single HTTP(S) URL with query parameters; this tool only tests GET endpoints."""
+    """Validate one HTTP(S) page or GET endpoint; a page with no query is valid for inspection."""
+
     if not isinstance(value, str):
         raise ValueError("Enter the full HTTP(S) endpoint URL, including query parameters.")
     value = value.strip()
@@ -62,11 +67,7 @@ def validate_scan_url(value: str) -> str:
         raise ValueError("The endpoint hostname is invalid.") from exc
     if port is not None and not (1 <= port <= 65535):
         raise ValueError("The endpoint port is outside the valid range.")
-    if not parsed.query:
-        raise ValueError("Include at least one query parameter, such as ?id=10.")
-    parameters = parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=MAX_PARAMETERS + 1)
-    if not parameters:
-        raise ValueError("No testable query parameters were found.")
+    parameters = parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=MAX_PARAMETERS + 1) if parsed.query else []
     if len(parameters) > MAX_PARAMETERS:
         raise ValueError(f"For safety, a single scan can test at most {MAX_PARAMETERS} query parameters.")
     return urlunsplit((parsed.scheme.lower(), parsed.netloc, parsed.path or "/", parsed.query, ""))
@@ -139,8 +140,14 @@ def _boolean_signal(baseline: dict, true_response: dict, false_response: dict) -
     return true_ratio >= 0.96 and false_ratio <= 0.82, true_ratio, false_ratio
 
 
-def scan_sql_injection(url: str, cancelled: Event, report=None, fetcher=None) -> str:
-    """Run a bounded GET-only check; never submits data-extraction or state-changing probes."""
+def scan_sql_injection(
+    url: str,
+    cancelled: Event,
+    report=None,
+    fetcher=None,
+    parameter_indexes: list[int] | None = None,
+) -> str:
+    """Run bounded, non-destructive GET checks; an unparameterized page receives baseline-only inspection."""
     url = validate_scan_url(url)
     fetch = fetcher or _fetch
 
@@ -150,20 +157,55 @@ def scan_sql_injection(url: str, cancelled: Event, report=None, fetcher=None) ->
 
     parsed = urlsplit(url)
     parameters = parse_qsl(parsed.query, keep_blank_values=True)
+    if parameter_indexes is None:
+        test_indices = [
+            index for index, (name, _) in enumerate(parameters)
+            if not _SENSITIVE_PARAMETER.search(name)
+        ][:MAX_PARAMETERS]
+        skipped = [
+            re.sub(r"[^A-Za-z0-9_.-]", "_", name)[:64]
+            for name, _ in parameters if _SENSITIVE_PARAMETER.search(name)
+        ]
+    else:
+        skipped = []
+        test_indices = []
+        for raw_index in parameter_indexes:
+            index = int(raw_index)
+            if index < 0 or index >= len(parameters):
+                raise ValueError("A selected form parameter is no longer present in the test URL.")
+            if index not in test_indices:
+                test_indices.append(index)
+        if len(test_indices) > MAX_PARAMETERS:
+            raise ValueError(f"For safety, a single scan can test at most {MAX_PARAMETERS} parameters.")
+
     emit("Sending baseline GET request (no cookies or authentication headers).", 4)
     baseline = fetch(url, cancelled)
+    emit(
+        f"Baseline GET returned HTTP {baseline['status']} · {len(baseline['body'])} response characters.",
+        7,
+    )
     baseline_errors = _error_signatures(baseline["body"])
     findings = []
     observations = []
-    tested = min(len(parameters), MAX_PARAMETERS)
+    if skipped:
+        observations.append(
+            "Sensitive parameter names were excluded from probes: " + ", ".join(skipped[:5]) + "."
+        )
+    tested = len(test_indices)
     completed = 0
-    emit(f"Baseline received HTTP {baseline['status']}. Testing {tested} query parameter(s).", 8)
+    emit(f"Baseline received HTTP {baseline['status']}. Testing {tested} selected parameter(s).", 8)
+    if not tested:
+        observations.append(
+            "The page was loaded successfully, but no query parameters or eligible GET-form fields were selected. "
+            "This was a baseline-only inspection; no injection variations were sent."
+        )
 
-    for index, (name, value) in enumerate(parameters[:MAX_PARAMETERS]):
+    for ordinal, index in enumerate(test_indices):
+        name, value = parameters[index]
         if cancelled.is_set():
             break
         safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", name)[:64] or f"parameter_{index + 1}"
-        emit(f"Testing parameter {index + 1}/{tested}: {safe_name}", 10 + int(84 * index / max(1, tested)))
+        emit(f"Testing parameter {ordinal + 1}/{tested}: {safe_name}", 10 + int(84 * ordinal / max(1, tested)))
 
         quote_response = None
         try:
@@ -171,6 +213,8 @@ def scan_sql_injection(url: str, cancelled: Event, report=None, fetcher=None) ->
         except Exception as exc:
             observations.append(f"{safe_name}: quote variation could not be completed ({type(exc).__name__}).")
         if quote_response:
+            emit(f"{safe_name}: quote variation returned HTTP {quote_response['status']}.",
+                 12 + int(78 * ordinal / max(1, tested)))
             new_errors = _error_signatures(quote_response["body"]) - baseline_errors
             if new_errors:
                 db_name = ", ".join(sorted(new_errors))
@@ -197,7 +241,13 @@ def scan_sql_injection(url: str, cancelled: Event, report=None, fetcher=None) ->
             false_value = value + "' AND '1'='2"
         try:
             true_response = fetch(_replace_parameter(url, index, true_value), cancelled)
+            emit(f"{safe_name}: true-condition variation returned HTTP {true_response['status']}.",
+                 14 + int(78 * ordinal / max(1, tested)))
+            if cancelled.is_set():
+                break
             false_response = fetch(_replace_parameter(url, index, false_value), cancelled)
+            emit(f"{safe_name}: false-condition variation returned HTTP {false_response['status']}.",
+                 16 + int(78 * ordinal / max(1, tested)))
         except Exception as exc:
             observations.append(f"{safe_name}: boolean comparison could not be completed ({type(exc).__name__}).")
             completed += 1
@@ -234,8 +284,9 @@ def scan_sql_injection(url: str, cancelled: Event, report=None, fetcher=None) ->
         "findings": findings,
         "observations": observations,
         "limitations": (
-            "This bounded check tests only the supplied URL query parameters. It does not crawl, "
-            "submit forms, use cookies or authentication, bypass access controls, or extract database data. "
+            "This bounded check tests only supplied URL query parameters or explicitly selected same-origin GET-form fields. "
+            "It inventories form metadata separately and does not submit POST forms, use cookies or authentication, "
+            "bypass access controls, or extract database data. If no parameters are selected, it sends only a baseline GET request. "
             "No indicators does not prove the endpoint is secure; verify findings manually in an authorized "
             "test environment and review application/database logs."
         ),

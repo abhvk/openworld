@@ -23,6 +23,9 @@ class FakeJobs:
     def get(self, job_id):
         return next((row for row in self.rows if row["id"] == job_id), None)
 
+    def is_interrupted(self, job_id):
+        return False
+
     def cancel(self, job_id):
         self.cancelled.append(job_id)
         row = self.get(job_id)
@@ -77,6 +80,48 @@ def test_open_external_url_uses_only_validated_http_urls(monkeypatch):
 
 
 
+
+def test_api_shutdown_terminates_registered_command_children():
+    import threading
+
+    class Child:
+        def __init__(self):
+            self.terminated = False
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            self.terminated = True
+
+    class Jobs:
+        def close(self):
+            pass
+
+    class Browser:
+        def shutdown(self):
+            pass
+
+    child = Child()
+    api = object.__new__(backend.Api)
+    api._closing = False
+    api._child_lock = threading.RLock()
+    api._child_processes = {123: child}
+    api.jobs = Jobs()
+    api.browser = Browser()
+
+    api.shutdown()
+
+    assert api._closing is True
+    assert child.terminated is True
+
+
 def test_command_terminates_its_own_child_when_cancelled(monkeypatch):
     from threading import Event
     import subprocess
@@ -86,6 +131,7 @@ def test_command_terminates_its_own_child_when_cancelled(monkeypatch):
 
     class FakeProcess:
         returncode = -15
+        pid = 123
 
         def __init__(self, *args, **kwargs):
             pass
@@ -111,3 +157,68 @@ def test_command_terminates_its_own_child_when_cancelled(monkeypatch):
     assert state["terminated"] is True
     assert state["killed"] is False
     assert result == ""
+
+
+
+def test_playwright_inventory_only_marks_safe_same_origin_get_inputs():
+    from openworld.services.browser import PlaywrightBrowser
+
+    browser = object.__new__(PlaywrightBrowser)
+    analysis = {
+        "url": "https://example.com/search",
+        "counts": {},
+        "forms_detail": [
+            {
+                "index": 0, "method": "GET", "action": "https://example.com/search",
+                "fields": [
+                    {"field_index": 0, "name": "q", "type": "search", "visible": True, "disabled": False},
+                    {"field_index": 1, "name": "csrf_token", "type": "hidden", "visible": False, "disabled": False},
+                ],
+                "required_hidden_count": 0,
+            },
+            {
+                "index": 1, "method": "POST", "action": "https://example.com/login",
+                "fields": [
+                    {"field_index": 0, "name": "username", "type": "text", "visible": True, "disabled": False},
+                ],
+                "required_hidden_count": 0,
+            },
+        ],
+        "fields": [
+            {"form_index": 0, "field_index": 0, "name": "q"},
+            {"form_index": 1, "field_index": 0, "name": "username"},
+        ],
+    }
+
+    browser._annotate_candidates(analysis)
+
+    assert analysis["forms_detail"][0]["safe_get_candidate"] is False
+    assert analysis["forms_detail"][0]["fields"][0]["testable"] is False
+    assert analysis["forms_detail"][1]["safe_get_candidate"] is False
+    assert analysis["forms_detail"][1]["fields"][0]["testable"] is False
+    assert analysis["fields"][0]["testable"] is False
+
+    action_token = {
+        "url": "https://example.com/search",
+        "counts": {},
+        "forms_detail": [{
+            "index": 0,
+            "method": "GET",
+            "action": "https://example.com/search?csrf_token=private",
+            "fields": [{
+                "field_index": 0,
+                "name": "q",
+                "type": "search",
+                "visible": True,
+                "disabled": False,
+            }],
+            "required_hidden_count": 0,
+        }],
+        "fields": [],
+    }
+    browser._annotate_candidates(action_token)
+    form = action_token["forms_detail"][0]
+    assert form["sensitive_action"] is True
+    assert form["safe_get_candidate"] is False
+    assert "redacted" in form["action_display"]
+    assert "private" not in form["action_display"]

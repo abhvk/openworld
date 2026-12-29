@@ -104,10 +104,10 @@
           <button id="browser-open-external" type="button">Open externally</button>
           <button id="browser-use-lookup" type="button">Use Lookup URL</button>
         </div>
-        <p class="browser-note">Pages are displayed in a restricted embedded frame. Some sites block embedding or require browser features that this viewer does not expose; use Open externally for those pages.</p>
-        <iframe id="browser-frame" title="Restricted web page viewer" src="about:blank"
-          sandbox="allow-scripts allow-forms allow-popups allow-downloads allow-modals"
-          referrerpolicy="no-referrer"></iframe>
+        <p class="browser-note">Pages run in an isolated Playwright Chromium session. Click the page image to interact, use the mouse wheel to scroll, and press keys while the viewer is focused. Chromium is installed automatically on first use.</p>
+        <div id="browser-surface" class="browser-surface" tabindex="0" aria-label="Playwright browser page">
+          <img id="browser-shot" alt="Live Playwright browser page. Navigate to a URL to begin.">
+        </div>
       </section>
       <aside id="browser-inspector">
         <h3>Active case intelligence</h3>
@@ -122,11 +122,25 @@
         <div id="browser-pinned-list" class="browser-chip-list">No pinned words.</div>
         <h4>Linked URLs</h4>
         <div id="browser-linked-list" class="browser-linked-list">No linked URLs.</div>
+        <h4>Current page inspection</h4>
+        <p id="browser-page-url" class="browser-side-note">No page loaded.</p>
+        <div class="browser-stats browser-page-stats">
+          <div><strong id="browser-form-count">0</strong><span>Forms</span></div>
+          <div><strong id="browser-input-count">0</strong><span>Inputs</span></div>
+          <div><strong id="browser-visible-count">0</strong><span>Visible</span></div>
+          <div><strong id="browser-hidden-count">0</strong><span>Hidden</span></div>
+        </div>
+        <div id="browser-form-list" class="browser-form-list">No forms detected.</div>
+        <h4>Inputs and controls</h4>
+        <div class="browser-table-scroll">
+          <table><thead><tr><th>Form</th><th>Field</th><th>Type</th><th>Visibility</th><th>Flags</th></tr></thead>
+            <tbody id="browser-field-rows"></tbody></table>
+        </div>
       </aside>
     </div>
   </div>
   <div id="processes" class="view" hidden>
-    <header><h2>Background processes</h2><button id="process-refresh" data-icon="refresh" type="button">Refresh</button></header>
+    <header><h2>Background processes</h2><div class="tools"><button id="resume-all-processes" type="button" hidden>Resume all interrupted</button><button id="process-refresh" data-icon="refresh" type="button">Refresh</button></div></header>
     <p class="process-description">OpenWorld background jobs only. These are tasks started by this application, not unrelated Windows processes. Stopping a running network task is cooperative; the current request may finish or time out before it stops.</p>
     <div id="process-summary" class="process-summary">Loading process list...</div>
     <div id="process-list" class="process-list"></div>
@@ -138,21 +152,52 @@
   </div>
   <div id="sqli" class="view" hidden>
     <header><h2>SQL Injection Tester</h2><span id="sqli-job-status">Idle</span></header>
-    <section>
-      <strong>Authorized endpoint test</strong>
-      <p>Enter one HTTP(S) URL with query parameters, for example https://example.com/product?id=10. This module sends bounded GET variations to the supplied endpoint only; use an endpoint designed for safe, read-only retrieval. It does not crawl pages, submit forms, send cookies or authentication headers, bypass access controls, or extract data.</p>
-      <input id="sqli-url" type="url" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://your-site.example/item?id=10">
-      <label class="sqli-consent"><input id="sqli-authorized" type="checkbox"> I own this endpoint or have explicit permission to perform this security test.</label>
-      <p class="sqli-warning">Do not include passwords, session identifiers, API keys, or other secrets in the URL. Test only systems you are authorized to assess. Do not use action URLs or endpoints that change data. Up to 5 query parameters and 16 total GET requests per scan.</p>
-      <div class="tools">
-        <button id="sqli-run" data-icon="shield" disabled>Run bounded test</button>
-        <button id="sqli-cancel" hidden>Cancel test</button>
-      </div>
-      <div class="sqli-console">
-        <div class="sqli-console-title"><span>SCAN LOG</span><span id="sqli-state">IDLE</span></div>
-        <pre id="sqli-log" role="log" aria-live="polite">[OpenWorld] Ready. An authorized endpoint URL is required.</pre>
-      </div>
-    </section>
+    <div id="sqli-workspace">
+      <section class="sqli-main">
+        <strong>Authorized page and endpoint assessment</strong>
+        <p>Enter a page URL with or without query parameters. Load &amp; inspect opens it in Playwright and inventories forms and controls. Query parameters can be tested directly; eligible same-origin GET-form fields can be selected below. No form is submitted by the scanner.</p>
+        <input id="sqli-url" type="url" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://your-site.example/search">
+        <div class="tools">
+          <button id="sqli-load" data-icon="globe" type="button">Load &amp; inspect</button>
+          <button id="sqli-run" data-icon="shield" type="button" disabled>Run selected tests</button>
+          <button id="sqli-cancel" type="button" hidden>Cancel test</button>
+        </div>
+        <label class="sqli-consent"><input id="sqli-authorized" type="checkbox"> I own this endpoint or have explicit permission to perform this security test.</label>
+        <p class="sqli-warning">Only test systems you are authorized to assess. Use read-only GET endpoints. POST forms, cross-origin forms, hidden tokens and sensitive fields are inventory-only. A GET URL may still have application side effects. The scanner never extracts data or bypasses access controls.</p>
+        <div class="sqli-inventory">
+          <div><strong id="sqli-form-count">0</strong><span>Forms</span></div>
+          <div><strong id="sqli-input-count">0</strong><span>Inputs</span></div>
+          <div><strong id="sqli-visible-count">0</strong><span>Visible</span></div>
+          <div><strong id="sqli-hidden-count">0</strong><span>Hidden</span></div>
+          <div><strong id="sqli-testable-count">0</strong><span>GET fields eligible</span></div>
+        </div>
+        <h3>Detected forms</h3>
+        <div class="sqli-table-scroll">
+          <table><thead><tr><th>#</th><th>Method</th><th>Fields</th><th>Action / status</th></tr></thead><tbody id="sqli-form-rows"></tbody></table>
+        </div>
+        <h3>Input inventory · select fields to test</h3>
+        <p id="sqli-field-note" class="browser-note">Load a page to inspect controls. No live input values are read or displayed.</p>
+        <div class="sqli-table-scroll">
+          <table><thead><tr><th></th><th>Form</th><th>Field / label</th><th>Type</th><th>Visibility</th><th>Test status</th></tr></thead><tbody id="sqli-field-rows"></tbody></table>
+        </div>
+        <p id="sqli-selected-count" class="process-summary">0 GET-form fields selected.</p>
+        <div class="sqli-console">
+          <div class="sqli-console-title"><span>LIVE TEST LOG</span><span id="sqli-state">IDLE</span></div>
+          <pre id="sqli-log" role="log" aria-live="polite">[OpenWorld] Load a page to inspect its forms and inputs.</pre>
+        </div>
+      </section>
+      <aside class="sqli-browser-panel">
+        <h3>Live Playwright browser</h3>
+        <p id="sqli-browser-status" class="browser-note">No page loaded.</p>
+        <div class="sqli-browser-shot-wrap"><img id="sqli-browser-shot" alt="Playwright page preview"></div>
+        <div class="sqli-live-status">
+          <div><span>Current step</span><strong id="sqli-current-step">Idle</strong></div>
+          <div><span>Parameters tested</span><strong id="sqli-tested-count">0</strong></div>
+          <div><span>Maximum requests</span><strong id="sqli-request-count">0</strong></div>
+        </div>
+        <p class="browser-note">The page preview is a screenshot of the isolated browser. The live log records each bounded GET request and response observation.</p>
+      </aside>
+    </div>
     <section>
       <strong>Assessment results</strong>
       <p id="sqli-summary">No scan has been run.</p>
@@ -175,9 +220,21 @@
     <button id="apply" data-icon="download" hidden>Update now</button>
   </div>
 </main>
+<div id="resume-dialog" class="resume-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="resume-title">
+  <section class="resume-dialog-panel">
+    <h2 id="resume-title">Interrupted background tasks</h2>
+    <p>OpenWorld stopped these tasks when the previous session closed. Nothing is running automatically. Resume an individual task or resume all. Resuming restarts each selected task from the beginning.</p>
+    <div id="resume-task-list" class="resume-task-list"></div>
+    <div class="tools">
+      <button id="resume-all-dialog" type="button">Resume all</button>
+      <button id="resume-dismiss" type="button">Not now</button>
+    </div>
+  </section>
+</div>
 <script src="app.js"></script>
 <script src="cases.js"></script>
 <script src="processes.js"></script>
 <script src="browser.js"></script>
+<script src="sqli.js"></script>
 </body>
 </html>

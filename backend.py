@@ -8,6 +8,7 @@ import subprocess
 import time
 import threading
 import urllib.request
+from urllib.parse import urlsplit
 import webbrowser
 from importlib import metadata
 from pathlib import Path
@@ -17,6 +18,7 @@ from cases import Cases
 from openworld.jobs import JobManager
 from openworld.services.intelligence import ip_rdap
 from openworld.services.validation import clean_target
+from openworld.services.browser import PlaywrightBrowser
 from openworld.services.sqli import redact_url as redact_sqli_url, scan_sql_injection, validate_scan_url
 from openworld.services.url_crawler import crawl_site, normalize_http_url, parse_lookup_input
 
@@ -113,17 +115,47 @@ def launcher_managed_install(data_root, project_root):
 
 class Api(Cases):
     def __init__(self):
+        self._closing = False
+        self._child_lock = threading.RLock()
+        self._child_processes = {}
+        self.browser = PlaywrightBrowser()
         self.jobs = JobManager(self._run_job)
         self._window = None
 
     def shutdown(self):
+        with self._child_lock:
+            self._closing = True
         self.jobs.close()
+        with self._child_lock:
+            children = list(self._child_processes.values())
+        for child in children:
+            if child.poll() is None:
+                try:
+                    child.terminate()
+                    child.wait(timeout=1)
+                except Exception:
+                    try:
+                        child.kill()
+                    except Exception:
+                        pass
+        self.browser.shutdown()
 
     def _run_job(self, tool, target, case_id, cancelled, report=None):
         if cancelled.is_set():
             return ""
+        scan_target = target
         if tool == "sqli":
-            result = scan_sql_injection(target, cancelled, report=report)
+            try:
+                spec = json.loads(target) if str(target).lstrip().startswith("{") else {"url": target}
+            except (TypeError, ValueError):
+                spec = {"url": target}
+            scan_target = validate_scan_url(spec.get("url", ""))
+            result = scan_sql_injection(
+                scan_target,
+                cancelled,
+                report=report,
+                parameter_indexes=spec.get("parameter_indexes"),
+            )
         elif tool == "page":
             terms = self.pinned_terms(case_id) if case_id else []
             result = crawl_site(target, cancelled, report=report, pinned_terms=terms)
@@ -134,7 +166,7 @@ class Api(Cases):
         if cancelled.is_set():
             return ""
         if case_id:
-            saved_target = redact_sqli_url(target) if tool == "sqli" else target
+            saved_target = redact_sqli_url(scan_target) if tool == "sqli" else target
             self.save(case_id, tool, saved_target, result)
         return result
 
@@ -165,13 +197,47 @@ class Api(Cases):
         return self.jobs.cancel(str(job_id))
 
     def background_processes(self, limit=80):
-        """Return only OpenWorld-managed background jobs, without bulky output payloads."""
+        """Return sanitized metadata for OpenWorld-owned jobs only."""
         rows = self.jobs.list(limit)
         fields = (
             "id", "tool", "target", "case_id", "status", "progress",
             "created_at", "updated_at", "error",
         )
-        return [{key: row.get(key) for key in fields} for row in rows]
+        result = []
+        for row in rows:
+            item = {key: row.get(key) for key in fields}
+            if row.get("tool") == "sqli":
+                try:
+                    spec = json.loads(row.get("target") or "{}")
+                    item["target"] = redact_sqli_url(spec.get("url", "SQL injection test"))
+                except (TypeError, ValueError):
+                    item["target"] = "SQL injection test"
+            item["interrupted"] = self.jobs.is_interrupted(row["id"])
+            result.append(item)
+        return result
+
+    def interrupted_jobs(self, limit=80):
+        """List jobs stopped by an application exit and awaiting explicit user choice."""
+        rows = self.jobs.interrupted(limit)
+        result = []
+        for row in rows:
+            item = dict(row)
+            item.pop("output", None)
+            if item.get("tool") == "sqli":
+                try:
+                    spec = json.loads(item.get("target") or "{}")
+                    item["target"] = redact_sqli_url(spec.get("url", "SQL injection test"))
+                except (TypeError, ValueError):
+                    item["target"] = "SQL injection test"
+            item["interrupted"] = True
+            result.append(item)
+        return result
+
+    def resume_background_process(self, job_id):
+        return self.jobs.resume(str(job_id))
+
+    def resume_interrupted_processes(self, limit=80):
+        return self.jobs.resume_all(limit)
 
     def stop_background_process(self, job_id):
         """Request cancellation of one job owned by this JobManager."""
@@ -206,15 +272,65 @@ class Api(Cases):
         webbrowser.open(url, new=2, autoraise=True)
         return {"opened": True, "url": url}
 
-    def submit_sqli(self, target, authorized=False, case_id=0):
+    def prepare_sqli(self, target):
+        """Open a page in Playwright and return a screenshot plus form/input inventory."""
+        target = validate_scan_url(target)
+        return self.browser.navigate(target)
+
+    def submit_sqli(self, target, authorized=False, case_id=0, selected_fields=None):
         if authorized is not True:
             raise ValueError("Confirm that you own this endpoint or have explicit authorization to test it.")
         target = validate_scan_url(target)
-        active = [job for job in self.jobs.list(100)
-                  if job["tool"] == "sqli" and job["status"] in ("queued", "running", "cancelling")]
+        active = [
+            job for job in self.jobs.list(100)
+            if job["tool"] == "sqli" and job["status"] in ("queued", "running", "cancelling")
+        ]
         if active:
-            raise RuntimeError("A SQL injection test is already running. Wait for it to finish.")
-        return self.jobs.submit("sqli", target, int(case_id or 0))
+            raise RuntimeError("A SQL injection test is already running. Stop or wait for it before starting another.")
+
+        parameter_indexes = None
+        scan_url = target
+        if selected_fields:
+            plan = self.browser.prepare_sqli_scan(target, selected_fields)
+            scan_url = validate_scan_url(plan["url"])
+            parameter_indexes = plan["parameter_indexes"]
+        elif not urlsplit(target).query:
+            parameter_indexes = []
+
+        # Persist the exact scan plan so a deliberate resume replays it consistently.
+        spec = json.dumps(
+            {"url": scan_url, "parameter_indexes": parameter_indexes},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        return self.jobs.submit("sqli", spec, int(case_id or 0))
+
+    def browser_snapshot(self):
+        return self.browser.snapshot()
+
+    def browser_navigate(self, target):
+        return self.browser.navigate(target)
+
+    def browser_back(self):
+        return self.browser.back()
+
+    def browser_forward(self):
+        return self.browser.forward()
+
+    def browser_reload(self):
+        return self.browser.reload()
+
+    def browser_click(self, x, y, width, height):
+        return self.browser.click(x, y, width, height)
+
+    def browser_scroll(self, delta_x=0, delta_y=500):
+        return self.browser.scroll(delta_x, delta_y)
+
+    def browser_press(self, key):
+        return self.browser.press(key)
+
+    def browser_type(self, value):
+        return self.browser.type_text(value)
 
     def dns(self, target):
         found = socket.getaddrinfo(clean(target), None)
@@ -245,39 +361,54 @@ class Api(Cases):
         if name not in COMMANDS:
             raise ValueError("Unsupported system command.")
         command = COMMANDS[name] + [clean(target)]
-        process = subprocess.Popen(
-            command,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="oem",
-            errors="replace",
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        deadline = time.monotonic() + 90
-        output = ""
-        while True:
-            try:
-                output, _ = process.communicate(timeout=0.25)
-                break
-            except subprocess.TimeoutExpired:
-                if cancelled is not None and cancelled.is_set():
-                    process.terminate()
-                    try:
-                        output, _ = process.communicate(timeout=2)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        output, _ = process.communicate()
+        # Register under the same lock used by shutdown so a command cannot
+        # escape the shutdown sweep between Popen and registry insertion.
+        if not hasattr(self, "_child_lock"):
+            self._child_lock = threading.RLock()
+            self._child_processes = {}
+            self._closing = False
+        with self._child_lock:
+            if self._closing or (cancelled is not None and cancelled.is_set()):
+                return ""
+            process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="oem",
+                errors="replace",
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            self._child_processes[process.pid] = process
+
+        try:
+            deadline = time.monotonic() + 90
+            output = ""
+            while True:
+                try:
+                    output, _ = process.communicate(timeout=0.2)
                     break
-                if time.monotonic() >= deadline:
-                    process.kill()
-                    process.communicate()
-                    raise TimeoutError("The system command exceeded its 90-second limit.")
-        if cancelled is not None and cancelled.is_set():
-            return ""
-        return (output or "").strip() or (
-            f"Command completed with exit code {process.returncode} and no output."
-        )
+                except subprocess.TimeoutExpired:
+                    if self._closing or (cancelled is not None and cancelled.is_set()):
+                        try:
+                            process.terminate()
+                            output, _ = process.communicate(timeout=1)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            output, _ = process.communicate()
+                        break
+                    if time.monotonic() >= deadline:
+                        process.kill()
+                        process.communicate()
+                        raise TimeoutError("The system command exceeded its 90-second limit.")
+            if self._closing or (cancelled is not None and cancelled.is_set()):
+                return ""
+            return (output or "").strip() or (
+                f"Command completed with exit code {process.returncode} and no output."
+            )
+        finally:
+            with self._child_lock:
+                self._child_processes.pop(process.pid, None)
 
     def requirements(self):
         def library(name):
@@ -287,6 +418,7 @@ class Api(Cases):
                 return None
         rows = [
             ("pywebview", "Desktop application", library("pywebview"), "python -m pip install pywebview"),
+            ("playwright", "Isolated Chromium browser and form inspection", library("playwright"), "python -m pip install playwright && python -m playwright install chromium"),
             ("FFmpeg", "Optional media tooling", shutil.which("ffmpeg"), "winget install Gyan.FFmpeg"),
         ]
         rows += [(n, "Windows network utility", shutil.which(n), "") for n in ("ping", "nslookup", "tracert")]

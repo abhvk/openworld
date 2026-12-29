@@ -169,3 +169,94 @@ button:disabled { opacity: .5; cursor: default; }
   .browser-stats { grid-template-columns: 1fr 1fr; }
   .process-row { align-items: flex-start; }
 }
+
+
+/* Playwright browser workspace */
+#browser-layout { min-height: 680px; }
+.browser-main { min-width: 0; flex: 1 1 auto; }
+.browser-surface {
+  display: flex; align-items: flex-start; justify-content: center; width: 100%;
+  min-height: 480px; max-height: calc(100vh - 250px); overflow: auto;
+  background: #080d12; border: 1px solid #344150; cursor: crosshair;
+}
+.browser-surface:focus { outline: 1px solid #35d0ba; }
+#browser-shot { display: block; width: 100%; height: auto; object-fit: contain; }
+#browser-inspector { max-height: calc(100vh - 170px); }
+.browser-page-stats { margin-top: 7px; }
+.browser-form-list { display: flex; flex-direction: column; gap: 6px; }
+.browser-form-row { display: flex; flex-direction: column; gap: 4px; padding: 7px; background: #1a222c; border: 1px solid #2d3846; }
+.browser-form-row strong { font-size: 11px; color: #d9e1e8; }
+.browser-form-row span { font: 10px "Cascadia Code", Consolas, monospace; color: #9eabb8; overflow-wrap: anywhere; }
+.browser-form-row small { color: #35d0ba; font-size: 10px; }
+.browser-table-scroll, .sqli-table-scroll { max-width: 100%; max-height: 290px; overflow: auto; }
+.browser-table-scroll table, .sqli-table-scroll table { min-width: 500px; margin-top: 0; }
+.browser-table-scroll th, .sqli-table-scroll th {
+  position: sticky; top: 0; z-index: 1; background: #1a222c; color: #aeb8c3;
+  font-size: 10px; text-transform: uppercase; letter-spacing: .03em;
+}
+.browser-table-scroll td, .sqli-table-scroll td { font-size: 11px; padding: 6px; }
+.muted { color: #8b9aa7; }
+
+#sqli-workspace { display: flex; align-items: flex-start; gap: 10px; }
+.sqli-main { flex: 1 1 auto; min-width: 0; }
+.sqli-main > p { color: #aeb8c3; line-height: 1.45; }
+.sqli-main h3 { margin: 14px 0 7px; font-size: 13px; color: #35d0ba; }
+.sqli-browser-panel {
+  width: 360px; min-width: 300px; max-width: 38%; flex: 0 0 360px;
+  position: sticky; top: 0; padding: 12px; background: #121820; border: 1px solid #26303b;
+}
+.sqli-browser-panel h3 { margin: 0 0 7px; color: #35d0ba; font-size: 14px; }
+.sqli-browser-shot-wrap { width: 100%; max-height: 340px; overflow: auto; border: 1px solid #344150; background: #080d12; }
+#sqli-browser-shot { display: block; width: 100%; height: auto; }
+.sqli-inventory { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 12px 0; }
+.sqli-inventory > div {
+  display: flex; flex-direction: column; gap: 4px; padding: 8px;
+  background: #1a222c; border: 1px solid #2d3846; min-width: 0;
+}
+.sqli-inventory strong { color: #35d0ba; font-size: 20px; font-weight: 600; }
+.sqli-inventory span { color: #9eabb8; font-size: 10px; }
+.sqli-consent { align-items: flex-start; }
+.sqli-consent input { margin-top: 2px; }
+.sqli-live-status { display: grid; grid-template-columns: 1fr; gap: 6px; margin: 10px 0; }
+.sqli-live-status > div {
+  display: flex; justify-content: space-between; gap: 10px; padding: 7px;
+  background: #1a222c; border: 1px solid #2d3846;
+}
+.sqli-live-status span { color: #8b9aa7; font-size: 11px; }
+.sqli-live-status strong { color: #35d0ba; font: 12px "Cascadia Code", Consolas, monospace; }
+#sqli-field-rows input { width: auto; margin: 0; }
+#sqli-field-rows tr:has(input:checked) td { background: #17312e; }
+#sqli-selected-count { margin: 8px 0; }
+#sqli-log { min-height: 165px; max-height: 300px; }
+.resume-overlay {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center;
+  padding: 24px; background: rgba(0, 0, 0, .78);
+}
+.resume-dialog-panel {
+  width: min(760px, 96vw); max-height: 84vh; overflow: auto;
+  padding: 18px; background: #121820; border: 1px solid #35d0ba;
+}
+.resume-dialog-panel h2 { margin: 0 0 8px; color: #35d0ba; }
+.resume-dialog-panel > p { color: #aeb8c3; line-height: 1.5; }
+.resume-task-list { display: flex; flex-direction: column; gap: 6px; margin: 14px 0; }
+.resume-task { display: flex; align-items: center; gap: 12px; padding: 9px; border: 1px solid #2d3846; background: #1a222c; }
+.resume-task-detail { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
+.resume-task-detail strong { font-size: 12px; }
+.resume-task-detail span { color: #9eabb8; font: 10px "Cascadia Code", Consolas, monospace; overflow-wrap: anywhere; }
+.process-interrupted { border-left: 3px solid #d6a642; }
+.process-resume { color: #35d0ba; border-color: #356d65; white-space: nowrap; }
+.process-resume:hover:not(:disabled) { background: #15302c; }
+@media (max-width: 1120px) {
+  #sqli-workspace { flex-direction: column; }
+  .sqli-browser-panel { width: 100%; max-width: none; min-width: 0; flex: 0 0 auto; position: static; }
+  .sqli-browser-shot-wrap { max-height: 280px; }
+}
+@media (max-width: 980px) {
+  #browser-layout { flex-direction: column; }
+  #browser-inspector { width: 100%; max-width: none; min-width: 0; flex: 0 0 auto; max-height: none; }
+}
+@media (max-width: 760px) {
+  .sqli-inventory { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .resume-task { align-items: flex-start; }
+  .browser-surface { min-height: 360px; }
+}

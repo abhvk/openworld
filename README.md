@@ -26,12 +26,13 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 2. Open the repository root: the folder that directly contains both index.html and main.py. A GitHub ZIP extracts into an outer openworld-main folder; open that inner folder, not its parent.
 3. Install dependencies: python -m pip install -r requirements.txt.
 4. Run python main.py. The launcher resolves its own folder, so it can also be started from a shortcut or another working directory.
+5. On first browser use, OpenWorld installs the Playwright Chromium runtime if it is missing. This requires an internet connection.
 
 The application stores job data under the current user's local application-data directory. Case findings continue to use the existing cases.sqlite3 database beside the project, so existing investigations are retained.
 
 ## Background execution
 
-Network lookups run in a bounded I/O pool. Depth-limited URL crawling runs in a separate, smaller pool so page retrieval does not block DNS and RDAP tasks. Jobs are persisted before execution and queued/running jobs are recovered on application restart. Individual network operations use explicit timeouts. Cancellation is cooperative: a currently executing operating-system or network call may finish or time out before cancellation is acknowledged.
+Network lookups run in a bounded I/O pool. Depth-limited URL crawling runs in a separate, smaller pool so page retrieval does not block DNS and RDAP tasks. Jobs are persisted before execution. On normal application exit, queued/running jobs receive a persistent interruption record and their cancellation events are set; startup never silently requeues them. The app asks whether to resume each task individually or resume all. Resuming replays a task from the beginning, not from a mid-request checkpoint. Individual network operations use explicit timeouts. Cancellation is cooperative: a currently executing operating-system or network call may finish or time out before cancellation is acknowledged.
 
 ## Safety and scope
 
@@ -39,9 +40,13 @@ Use the application for public information and systems you own or are explicitly
 
 ## SQL injection testing
 
-The SQLi Tester requires an explicit authorization acknowledgement and accepts one HTTP(S) endpoint URL with query parameters. It tests at most five parameters using a baseline request, a quote variation and a true/false condition pair. Requests are GET-only, bounded by response-size and timeout limits, and do not use cookies or authentication headers. Use a read-only endpoint: an application that performs state changes on GET requests could still have side effects. The scanner does not crawl, submit forms, bypass access controls, change data, or extract database contents. URLs saved into case labels have query values redacted.
+The SQLi Tester requires an explicit authorization acknowledgement and accepts an HTTP(S) page URL with or without query parameters. Use **Load & inspect** to open the page in Playwright and inventory its forms and controls before testing. The inventory reports form count, method, action, input count, visible and hidden inputs, input type, labels, required/disabled flags and whether a field is eligible for testing. Field values are not read or displayed.
 
-A reported indicator is not proof of exploitability; confirm it manually in a controlled test environment. A scan with no indicators does not establish that an endpoint is secure. Do not include credentials, session identifiers, API keys or other secrets in the URL. Use only endpoints you own or are explicitly authorized to test.
+URL query parameters can be tested directly. For a page without query parameters, the user may select up to five visible, named fields from one same-origin GET form. OpenWorld constructs requests with neutral placeholders; it does not reuse the live values typed into the page. POST forms, cross-origin forms, hidden fields, sensitive token/session/password fields and unsupported input types remain inventory-only. No form is submitted by the SQLi scanner. If no query parameters or eligible GET fields are selected, the scan is accepted and performs only a baseline GET request.
+
+Requests are GET-only, bounded by response-size and timeout limits, and do not use cookies or authentication headers. Use a read-only endpoint: an application that performs state changes on GET requests could still have side effects. The scanner does not crawl, bypass access controls, change data, or extract database contents. URLs saved into case labels have query values redacted.
+
+A reported indicator is not proof of exploitability; confirm it manually in a controlled test environment. A scan with no indicators does not establish that the endpoint is secure. Do not include credentials, session identifiers, API keys or other secrets in the URL. Use only endpoints you own or are explicitly authorized to assess.
 
 ## URL lookup and case watchwords
 
