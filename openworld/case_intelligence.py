@@ -739,6 +739,11 @@ def merge_entities(db, case_id: int, source_entity_id: int, target_entity_id: in
     merged_at = now_text()
     source_status = str(source["verification_status"] or "unverified")
     source_note = str(source["verification_note"] or "")
+    target_previous = {
+        "first_seen": str(target["first_seen"]),
+        "last_seen": str(target["last_seen"]),
+        "observations": int(target["observations"]),
+    }
 
     copied_evidence_ids = []
     observations = db.execute(
@@ -756,6 +761,14 @@ def merge_entities(db, case_id: int, source_entity_id: int, target_entity_id: in
         )
         if cursor.rowcount:
             copied_evidence_ids.append(int(item["evidence_id"]))
+
+    target_first_seen = min(str(source["first_seen"]), target_previous["first_seen"])
+    target_last_seen = max(str(source["last_seen"]), target_previous["last_seen"])
+    target_observations = target_previous["observations"] + len(copied_evidence_ids)
+    db.execute(
+        "UPDATE entities SET first_seen=?,last_seen=?,observations=? WHERE case_id=? AND id=?",
+        (target_first_seen, target_last_seen, target_observations, int(case_id), target_id),
+    )
 
     relationship_map = []
     relations = db.execute(
@@ -855,8 +868,11 @@ def merge_entities(db, case_id: int, source_entity_id: int, target_entity_id: in
             int(case_id), source_id, target_id, merged_at, source_status, source_note,
             json.dumps(copied_evidence_ids, separators=(",", ":")),
             json.dumps(relationship_map, ensure_ascii=False, separators=(",", ":")),
-            json.dumps({"source_value": source["value"], "target_value": target["value"]},
-                       ensure_ascii=False, separators=(",", ":")),
+            json.dumps({
+                "source_value": source["value"],
+                "target_value": target["value"],
+                "target_previous": target_previous,
+            }, ensure_ascii=False, separators=(",", ":")),
         ),
     )
     merge_id = int(cursor.lastrowid)
@@ -900,6 +916,11 @@ def undo_entity_merge(db, case_id: int, merge_id: int) -> dict:
         raise ValueError("The entity merge state no longer matches this audit record.")
     copied_ids = json.loads(merge["copied_evidence_ids_json"] or "[]")
     relationship_map = json.loads(merge["relationship_map_json"] or "[]")
+    try:
+        merge_metadata = json.loads(merge["metadata_json"] or "{}")
+    except (TypeError, ValueError):
+        merge_metadata = {}
+    target_previous = merge_metadata.get("target_previous") or {}
     undone_at = now_text()
     for item in relationship_map:
         if item.get("kind") == "created":
@@ -936,6 +957,28 @@ def undo_entity_merge(db, case_id: int, merge_id: int) -> dict:
             int(case_id), source_id,
         ),
     )
+    if target_previous:
+        later_observations = db.execute(
+            """
+            SELECT COUNT(DISTINCT evidence_id) AS count,MIN(observed_at) AS first_seen,
+                   MAX(observed_at) AS last_seen
+            FROM entity_observations
+            WHERE case_id=? AND entity_id=? AND observed_at>?
+            """,
+            (int(case_id), target_id, str(merge["merged_at"])),
+        ).fetchone()
+        restored_first = str(target_previous.get("first_seen") or "")
+        if later_observations["first_seen"]:
+            restored_first = min(restored_first, str(later_observations["first_seen"])) if restored_first else str(later_observations["first_seen"])
+        restored_last = max(
+            str(target_previous.get("last_seen") or ""),
+            str(later_observations["last_seen"] or ""),
+        )
+        restored_observations = int(target_previous.get("observations") or 0) + int(later_observations["count"] or 0)
+        db.execute(
+            "UPDATE entities SET first_seen=?,last_seen=?,observations=? WHERE case_id=? AND id=?",
+            (restored_first, restored_last, restored_observations, int(case_id), target_id),
+        )
     db.execute(
         "UPDATE entity_merge_history SET undone_at=? WHERE case_id=? AND id=?",
         (undone_at, int(case_id), int(merge_id)),
@@ -1055,8 +1098,10 @@ def _ensure_entity(db, case_id: int, entity_type: str, value: str, observed_at: 
         INSERT INTO entities(case_id,entity_type,value,normalized_value,first_seen,last_seen,observations)
         VALUES(?,?,?,?,?,?,1)
         ON CONFLICT(case_id,entity_type,normalized_value) DO UPDATE SET
-            last_seen=excluded.last_seen,
-            observations=entities.observations+1
+            last_seen=CASE WHEN entities.merged_into_id IS NULL
+                           THEN excluded.last_seen ELSE entities.last_seen END,
+            observations=CASE WHEN entities.merged_into_id IS NULL
+                              THEN entities.observations+1 ELSE entities.observations END
         """,
         (case_id, entity_type, value, normalized, observed_at, observed_at),
     )
