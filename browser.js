@@ -142,8 +142,9 @@ async function refreshBrowserCasePanel() {
 
     renderBrowserSideList(
       $("browser-pinned-list"), terms, "No pinned words.",
-      term => {
-        $("map-search").value = term;
+      () => {
+        $("map-search").value = "";
+        $("map-matches-only").checked = true;
         show("cases");
       },
       "browser-chip"
