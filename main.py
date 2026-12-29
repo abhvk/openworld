@@ -38,4 +38,4 @@ from openworld.desktop import run_desktop
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_desktop())
+    raise SystemExit(run_desktop(tor_active=_TOR_ACTIVE))
