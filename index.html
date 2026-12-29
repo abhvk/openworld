@@ -1,53 +1,225 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenWorld</title>
-<link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>OpenWorld — OSINT Workstation</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<aside id="side">
-  <h1>OpenWorld</h1>
-  <button class="nav active" data-view="lookup" data-icon="search">Lookup</button>
-  <button class="nav" data-view="wifi" data-icon="wifi">Wi-Fi explorer</button>
-  <button class="nav" data-view="needs" data-icon="box">Requirements</button>
-  <button class="nav" data-view="update" data-icon="download">New version</button>
-  <h2>History</h2>
-  <ul id="past"></ul>
-  <button id="clear" data-icon="trash">Clear history</button>
-</aside>
-<div id="grip" title="Drag to resize"></div>
-<main>
-  <div id="lookup" class="view">
-    <input id="target" placeholder="Domain or IP, like example.com" autofocus>
-    <div class="tools">
-      <button data-tool="dns" data-icon="globe">DNS</button>
-      <button data-tool="whois" data-icon="user">WHOIS</button>
-      <button data-tool="headers" data-icon="file">HTTP headers</button>
-      <button data-tool="page" data-icon="link">Page links</button>
-      <button data-tool="ping" data-icon="pulse">Ping</button>
-      <button data-tool="nslookup" data-icon="search">NSLookup</button>
-      <button data-tool="tracert" data-icon="route">Traceroute</button>
+  <aside class="sidebar" id="side">
+    <div class="brand">
+      <div class="brand-mark">OW</div>
+      <div><strong>OpenWorld</strong><small>INTELLIGENCE WORKSTATION</small></div>
     </div>
-    <div id="results"></div>
-  </div>
-  <div id="wifi" class="view" hidden>
-    <header><h2>Nearby Wi-Fi</h2><button id="scan" data-icon="refresh">Refresh</button></header>
-    <p id="wifinote"></p>
-    <table><thead><tr><th>Network</th><th>Signal</th><th>Channel</th><th>Band</th><th>Security</th><th>Router address (BSSID)</th></tr></thead><tbody id="nets"></tbody></table>
-  </div>
-  <div id="needs" class="view" hidden>
-    <header><h2>Requirements</h2><button id="recheck" data-icon="refresh">Check again</button></header>
-    <table><thead><tr><th>Item</th><th>Used for</th><th>Status</th><th>How to install</th></tr></thead><tbody id="rows"></tbody></table>
-    <p>After installing something, close and reopen the app.</p>
-  </div>
-  <div id="update" class="view" hidden>
-    <header><h2>New version</h2><button id="check" data-icon="refresh">Check for updates</button></header>
-    <pre id="info"></pre>
-    <button id="apply" data-icon="download" hidden>Update and restart</button>
-  </div>
-</main>
-<script src="app.js"></script>
+
+    <div class="nav-label">WORKSPACE</div>
+    <button class="nav active" data-view="dashboard"><span class="nav-icon">◫</span>Dashboard</button>
+    <button class="nav" data-view="investigations"><span class="nav-icon">▤</span>Investigations</button>
+
+    <div class="nav-label">INTELLIGENCE</div>
+    <button class="nav" data-view="domain"><span class="nav-icon">⌘</span>Domain intelligence</button>
+    <button class="nav" data-view="ip"><span class="nav-icon">⌁</span>IP intelligence</button>
+    <button class="nav" data-view="networks"><span class="nav-icon">⌁</span>Networks</button>
+    <button class="nav" data-view="diagnostics"><span class="nav-icon">⌁</span>Network diagnostics</button>
+
+    <div class="nav-label">SYSTEM</div>
+    <button class="nav" data-view="jobs"><span class="nav-icon">▦</span>Job manager <span class="nav-count" id="running-count">0</span></button>
+    <button class="nav" data-view="requirements"><span class="nav-icon">◈</span>Requirements</button>
+    <button class="nav" data-view="updates"><span class="nav-icon">↻</span>Version information</button>
+
+    <div class="sidebar-footer">
+      <span class="status-dot"></span>
+      <div><strong>LOCAL WORKSTATION</strong><small id="app-version">OpenWorld 0.2.0</small></div>
+    </div>
+  </aside>
+
+  <div class="sidebar-edge"></div>
+  <main class="main-area">
+    <header class="topbar">
+      <div><span class="eyebrow" id="breadcrumb">WORKSPACE / OVERVIEW</span><h1 id="page-title">Dashboard</h1></div>
+      <div class="topbar-right"><span class="local-chip"><span class="status-dot"></span>Local mode</span><span class="clock" id="clock"></span></div>
+    </header>
+
+    <section class="view" id="dashboard">
+      <div class="welcome-row">
+        <div><h2>Intelligence overview</h2><p class="muted">Collect public-source intelligence, organize evidence and correlate findings.</p></div>
+        <button class="button primary" data-goto="investigations">＋ New investigation</button>
+      </div>
+      <div class="stats-grid" id="stats-grid">
+        <article class="stat-card"><span>Investigations</span><strong id="stat-investigations">—</strong><small>Saved cases</small></article>
+        <article class="stat-card"><span>Entities</span><strong id="stat-entities">—</strong><small>Domains, IPs and other entities</small></article>
+        <article class="stat-card"><span>Evidence</span><strong id="stat-observations">—</strong><small>Stored observations</small></article>
+        <article class="stat-card"><span>Active jobs</span><strong id="stat-active">—</strong><small><span id="stat-queued">0</span> queued · <span id="stat-failed">0</span> failed</small></article>
+      </div>
+      <div class="dashboard-grid">
+        <article class="panel">
+          <div class="panel-heading"><div><span class="eyebrow">ACTIVITY</span><h3>Recent jobs</h3></div><button class="button subtle small" data-goto="jobs">View all</button></div>
+          <div id="recent-jobs" class="stack-list empty-state">No jobs yet. Start a domain, IP or Wi-Fi collection.</div>
+        </article>
+        <article class="panel">
+          <div class="panel-heading"><div><span class="eyebrow">CASE FILES</span><h3>Recent investigations</h3></div><button class="button subtle small" data-goto="investigations">View all</button></div>
+          <div id="recent-investigations" class="stack-list empty-state">No investigations created yet.</div>
+        </article>
+      </div>
+      <article class="panel quick-panel">
+        <div class="panel-heading"><div><span class="eyebrow">QUICK COLLECTION</span><h3>Start a task</h3></div></div>
+        <div class="quick-actions">
+          <button class="quick-action" data-goto="domain"><span>⌘</span><b>Domain intelligence</b><small>DNS, RDAP, certificates and HTTPS metadata</small></button>
+          <button class="quick-action" data-goto="ip"><span>⌁</span><b>IP intelligence</b><small>RDAP allocation and reverse DNS</small></button>
+          <button class="quick-action" data-goto="networks"><span>◉</span><b>Networks</b><small>Wi-Fi workstation and local adapters</small></button>
+          <button class="quick-action" data-goto="investigations"><span>▤</span><b>Investigations</b><small>Save findings and build evidence records</small></button>
+        </div>
+      </article>
+      <p class="footnote">OpenWorld uses passive public-source enrichment and local system inventory. Respect source terms, rate limits and applicable law.</p>
+    </section>
+
+    <section class="view" id="investigations" hidden>
+      <div class="section-intro"><div><h2>Investigation workspace</h2><p class="muted">Create a case, attach collection jobs, and retain entities, relationships and evidence together.</p></div></div>
+      <div class="split-layout">
+        <article class="panel create-panel">
+          <div class="panel-heading"><div><span class="eyebrow">NEW CASE</span><h3>Create investigation</h3></div></div>
+          <form id="investigation-form" class="form-stack">
+            <label>Investigation title<input id="investigation-title" maxlength="160" placeholder="e.g. Example domain review" required></label>
+            <label>Objective / notes<textarea id="investigation-summary" rows="4" maxlength="4000" placeholder="Describe the research question and scope..."></textarea></label>
+            <button class="button primary" type="submit">Create investigation</button>
+          </form>
+        </article>
+        <article class="panel case-list-panel">
+          <div class="panel-heading"><div><span class="eyebrow">SAVED CASES</span><h3>Investigations</h3></div><button class="button subtle small" id="refresh-investigations">Refresh</button></div>
+          <div id="investigation-list" class="stack-list empty-state">No investigations yet.</div>
+        </article>
+      </div>
+      <article class="panel detail-panel" id="investigation-detail" hidden>
+        <div class="panel-heading"><div><span class="eyebrow">CASE DETAIL</span><h3 id="detail-title">Investigation</h3><p class="muted" id="detail-summary"></p></div><div class="button-row"><button class="button subtle small" id="export-investigation">Export JSON</button><button class="button danger-ghost small" id="delete-investigation">Delete</button></div></div>
+        <div class="case-metrics" id="case-metrics"></div>
+        <div class="detail-columns">
+          <div><h4>Entities</h4><div id="case-entities" class="stack-list empty-state">No entities captured.</div></div>
+          <div><h4>Relationships</h4><div id="case-relationships" class="stack-list empty-state">No relationships captured.</div></div>
+        </div>
+        <h4>Evidence / observations</h4><div id="case-observations" class="observation-list empty-state">No observations captured.</div>
+      </article>
+    </section>
+
+    <section class="view" id="domain" hidden>
+      <div class="section-intro"><div><h2>Domain intelligence</h2><p class="muted">Passive enrichment using DNS, RDAP, certificate transparency and public HTTPS metadata.</p></div><span class="scope-chip">PASSIVE COLLECTION</span></div>
+      <article class="panel lookup-panel">
+        <form id="domain-form" class="lookup-form">
+          <label>Target domain<input id="domain-target" placeholder="example.com" autocomplete="off" required></label>
+          <label>Attach to investigation<select id="domain-investigation"><option value="">No investigation (temporary result)</option></select></label>
+          <div class="button-row"><button class="button primary" type="submit">Start domain investigation</button><button class="button secondary" type="button" id="domain-links">Collect page links</button></div>
+        </form>
+        <p class="help-text">No port scanning, login attempts or access-control bypass is performed. Certificate results depend on public CT data availability.</p>
+      </article>
+      <article class="panel result-panel" id="domain-result-panel" hidden><div class="panel-heading"><div><span class="eyebrow">LATEST RESULT</span><h3 id="domain-result-title">Domain result</h3></div><button class="button subtle small" data-goto="jobs">Open job manager</button></div><div id="domain-result"></div></article>
+    </section>
+
+    <section class="view" id="ip" hidden>
+      <div class="section-intro"><div><h2>IP intelligence</h2><p class="muted">Enrich public IP addresses through RDAP allocation data and reverse DNS.</p></div><span class="scope-chip">PASSIVE COLLECTION</span></div>
+      <article class="panel lookup-panel">
+        <form id="ip-form" class="lookup-form">
+          <label>Target IP address<input id="ip-target" placeholder="8.8.8.8 or 2001:4860:4860::8888" autocomplete="off" required></label>
+          <label>Attach to investigation<select id="ip-investigation"><option value="">No investigation (temporary result)</option></select></label>
+          <button class="button primary" type="submit">Start IP investigation</button>
+        </form>
+        <p class="help-text">Only public RDAP and reverse-DNS metadata are requested. No port scan or host probing is performed.</p>
+      </article>
+      <article class="panel result-panel" id="ip-result-panel" hidden><div class="panel-heading"><div><span class="eyebrow">LATEST RESULT</span><h3 id="ip-result-title">IP result</h3></div><button class="button subtle small" data-goto="jobs">Open job manager</button></div><div id="ip-result"></div></article>
+    </section>
+
+    <section class="view" id="networks" hidden>
+      <div class="section-intro"><div><h2>Networks</h2><p class="muted">Local wireless and network-interface inventory from Windows.</p></div><button class="button primary" id="scan-wifi">↻ Scan workstation</button></div>
+      <article class="panel workstation-panel">
+        <div class="workstation-heading"><div><span class="eyebrow">NETWORKS / WIRELESS</span><h3>Wi-Fi Workstation</h3><p class="muted">Nearby access points, current connection, adapter capabilities and local network configuration.</p></div><div class="scan-state" id="wifi-scan-state">Not scanned</div></div>
+        <div class="tab-bar" role="tablist">
+          <button class="tab active" data-wifi-tab="nearby">Nearby Wi-Fi</button>
+          <button class="tab" data-wifi-tab="connection">Connection</button>
+          <button class="tab" data-wifi-tab="adapters">Adapters</button>
+          <button class="tab" data-wifi-tab="diagnostics">Driver & diagnostics</button>
+        </div>
+        <div class="wifi-tab" id="wifi-nearby">
+          <div class="metric-strip" id="wifi-summary"></div>
+          <div class="panel-subheading"><div><h4>Discovered access points</h4><p class="muted">Each BSSID is a separate radio/access point. Signal is reported by Windows as a percentage.</p></div></div>
+          <div class="table-scroll"><table><thead><tr><th>Network / SSID</th><th>BSSID</th><th>Signal</th><th>Radio type</th><th>Channel</th><th>Band</th><th>Authentication</th><th>Encryption</th><th>Rates (Mbps)</th></tr></thead><tbody id="wifi-ap-rows"><tr><td colspan="9" class="table-empty">Run a workstation scan to collect nearby Wi-Fi details.</td></tr></tbody></table></div>
+          <div class="channel-summary"><h4>Channel occupancy observed</h4><div id="channel-summary" class="chip-list muted">No scan data.</div></div>
+        </div>
+        <div class="wifi-tab" id="wifi-connection" hidden>
+          <div class="panel-subheading"><h4>Current wireless interfaces</h4><span class="muted">Status and negotiated connection details reported by netsh.</span></div>
+          <div id="wifi-current-interfaces" class="card-grid"><div class="empty-state">No connection data.</div></div>
+          <div class="panel-subheading"><h4>Saved wireless profile names</h4><p class="muted">Names only. Open passwords and saved credentials are not accessed.</p></div>
+          <div id="wifi-profiles" class="chip-list muted">No profile data.</div>
+        </div>
+        <div class="wifi-tab" id="wifi-adapters" hidden>
+          <div class="panel-subheading"><h4>Network adapters</h4><p class="muted">Interface name, description, status, MAC address, link speed and driver metadata where Windows exposes them.</p></div>
+          <div class="table-scroll"><table><thead><tr><th>Name</th><th>Description</th><th>Status</th><th>MAC address</th><th>Link speed</th><th>Media type</th><th>Driver version</th></tr></thead><tbody id="wifi-adapter-rows"><tr><td colspan="7" class="table-empty">No adapter data.</td></tr></tbody></table></div>
+          <div class="panel-subheading"><h4>IP configuration per interface</h4></div><div id="wifi-ip-config" class="raw-card">No IP configuration data.</div>
+          <div class="detail-columns">
+            <div><h4>DNS server configuration</h4><pre id="dns-server-config">Not collected.</pre></div>
+            <div><h4>Windows network profiles</h4><pre id="windows-connection-profiles">Not collected.</pre></div>
+          </div>
+          <div class="panel-subheading"><h4>Adapter advanced properties</h4><p class="muted">Driver-exposed radio and adapter properties, when available.</p></div>
+          <div id="adapter-advanced-properties" class="raw-card">Not collected.</div>
+        </div>
+        <div class="wifi-tab" id="wifi-diagnostics" hidden>
+          <div class="diagnostics-grid">
+            <article class="raw-panel"><div class="panel-subheading"><h4>WLAN driver information</h4></div><pre id="wlan-driver-raw">Not collected.</pre></article>
+            <article class="raw-panel"><div class="panel-subheading"><h4>Wireless capabilities</h4></div><pre id="wlan-capabilities-raw">Not collected.</pre></article>
+            <article class="raw-panel"><div class="panel-subheading"><h4>Wireless settings</h4></div><pre id="wlan-settings-raw">Not collected.</pre></article>
+            <article class="raw-panel"><div class="panel-subheading"><h4>Wireless filters</h4></div><pre id="wlan-filters-raw">Not collected.</pre></article>
+            <article class="raw-panel"><div class="panel-subheading"><h4>IPv4 interface configuration</h4></div><pre id="ipv4-config-raw">Not collected.</pre></article>
+            <article class="raw-panel"><div class="panel-subheading"><h4>IP configuration (ipconfig /all)</h4></div><pre id="ipconfig-raw">Not collected.</pre></article>
+            <article class="raw-panel"><div class="panel-subheading"><h4>IPv4 routing table</h4></div><pre id="routes-raw">Not collected.</pre></article>
+            <article class="raw-panel"><div class="panel-subheading"><h4>IPv6 routing table</h4></div><pre id="routes6-raw">Not collected.</pre></article>
+            <article class="raw-panel"><div class="panel-subheading"><h4>ARP neighbor cache (IPv4)</h4></div><pre id="arp-raw">Not collected.</pre></article>
+            <article class="raw-panel"><div class="panel-subheading"><h4>IPv6 neighbor cache</h4></div><pre id="ipv6-neighbors-raw">Not collected.</pre></article>
+          </div>
+        </div>
+      </article>
+      <div class="notice-card" id="wifi-notes"><strong>Collection scope</strong><p>OpenWorld reads nearby broadcast details and local Windows configuration. It does not connect to networks, retrieve Wi-Fi passwords, deauthenticate clients or scan other devices. Frequency bands may be inferred from channel numbers if the driver does not report them.</p></div>
+      <div id="wifi-errors" class="error-list" hidden></div>
+    </section>
+
+    <section class="view" id="diagnostics" hidden>
+      <div class="section-intro"><div><h2>Network diagnostics</h2><p class="muted">The original OpenWorld lookups and Windows network commands are retained here.</p></div><span class="scope-chip">LOCAL DIAGNOSTICS</span></div>
+      <article class="panel lookup-panel">
+        <form id="diagnostic-form" class="diagnostic-form">
+          <label>Domain or IP<input id="diagnostic-target" placeholder="example.com or 8.8.8.8" autocomplete="off" required></label>
+          <div class="diagnostic-tools">
+            <button class="button secondary" type="button" data-diagnostic="dns">DNS lookup</button>
+            <button class="button secondary" type="button" data-diagnostic="whois">RDAP / WHOIS</button>
+            <button class="button secondary" type="button" data-diagnostic="headers">HTTPS headers</button>
+            <button class="button secondary" type="button" data-diagnostic="ping">Ping</button>
+            <button class="button secondary" type="button" data-diagnostic="nslookup">NSLookup</button>
+            <button class="button secondary" type="button" data-diagnostic="tracert">Traceroute</button>
+            <button class="button primary" type="button" data-diagnostic="page">Page links (job)</button>
+          </div>
+        </form>
+        <p class="help-text">Ping, NSLookup and traceroute operate from this computer. Use them only for systems and networks you are authorized to diagnose.</p>
+      </article>
+      <div id="diagnostic-results" class="diagnostic-results"></div>
+    </section>
+
+    <section class="view" id="jobs" hidden>
+      <div class="section-intro"><div><h2>Job manager</h2><p class="muted">Long-running collections execute in the background. Jobs and results are stored locally.</p></div><button class="button secondary" id="refresh-jobs">Refresh</button></div>
+      <article class="panel"><div class="panel-heading"><div><span class="eyebrow">QUEUE & HISTORY</span><h3>Background jobs</h3></div><span class="muted" id="jobs-count">0 jobs</span></div><div id="jobs-list" class="jobs-list empty-state">No jobs have been submitted.</div></article>
+      <article class="panel job-detail" id="job-detail" hidden><div class="panel-heading"><div><span class="eyebrow">JOB OUTPUT</span><h3 id="job-detail-title">Job result</h3></div><button class="button subtle small" id="close-job-detail">Close</button></div><pre id="job-detail-output"></pre></article>
+    </section>
+
+    <section class="view" id="requirements" hidden>
+      <div class="section-intro"><div><h2>Requirements</h2><p class="muted">Runtime components and optional tools detected on this computer.</p></div><button class="button secondary" id="recheck-requirements">Recheck</button></div>
+      <article class="panel"><div class="table-scroll"><table><thead><tr><th>Component</th><th>Purpose</th><th>Status</th><th>Installation</th></tr></thead><tbody id="requirement-rows"><tr><td colspan="4" class="table-empty">Checking requirements…</td></tr></tbody></table></div></article>
+      <article class="notice-card"><strong>Browser worker setup</strong><p>Install dependencies with <code>pip install -r requirements.txt</code>. For Playwright's bundled Chromium fallback, run <code>playwright install chromium</code>. Microsoft Edge is preferred when installed.</p></article>
+    </section>
+
+    <section class="view" id="updates" hidden>
+      <div class="section-intro"><div><h2>Version information</h2><p class="muted">Compare the local application package with the latest repository commit.</p></div><button class="button secondary" id="check-version">Check repository</button></div>
+      <article class="panel"><pre id="version-output">Select “Check repository” to retrieve version information.</pre><p class="help-text">Automatic self-updating is not enabled in this build. Review changes and replace files manually so local investigations and configuration remain safe.</p></article>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <footer class="app-footer"><span>OPENWORLD · LOCAL-FIRST OSINT</span><span>Public sources · Evidence provenance · Background processing</span></footer>
+  </main>
+  <script src="app.js"></script>
 </body>
 </html>
