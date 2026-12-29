@@ -803,8 +803,9 @@ function renderIntelGraph() {
   if (!currentIntelData) return;
   const entities = currentIntelData.entities || [];
   const relationships = (currentIntelData.relationships || []).filter(item => Number(item.is_active) === 1);
-  const selected = entities.find(item => Number(item.id) === Number(selectedIntelEntityId) && !item.merged_into_id) ||
-    entities.find(item => Number(item.relationship_count) > 0) || entities[0];
+  const activeEntities = entities.filter(item => !item.merged_into_id);
+  const selected = activeEntities.find(item => Number(item.id) === Number(selectedIntelEntityId)) ||
+    activeEntities.find(item => Number(item.relationship_count) > 0) || activeEntities[0];
   const svg = $("intel-graph");
   svg.replaceChildren();
   setIntelGraphZoom(intelGraphZoom);
@@ -1027,7 +1028,7 @@ async function saveEntityVerification(entityId, status, note = "") {
   if (!id) return;
   try {
     await api().set_entity_verification(id, Number(entityId), status, note);
-    await refreshEntityReviewData(Number(entityId) === Number(selectedIntelEntityId) ? Number(entityId) : 0);
+    await refreshEntityReviewData(Number(entityId));
   } catch (error) {
     $("intel-case-status").textContent = "Entity review failed: " + error.message;
   }
