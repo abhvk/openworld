@@ -27,7 +27,7 @@ _TIMESTAMP_VALUE = re.compile(
     r"(?<!\d)20\d{2}-\d{2}-\d{2}(?:[T ][0-2]\d:[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-][0-2]\d:?\d{2})?)?(?!\d)"
 )
 _VOLATILE_VALUE = re.compile(
-    r"""(?ix)(["']?(?:csrf|xsrf|nonce|session(?:_?id)?|request_?id|trace_?id|correlation_?id|authenticity_?token)["']?\s*(?:=|:)\s*["'])[^"']*(["'])"""
+    r"""(?ix)(["']?(?:csrf(?:[_-]?token)?|xsrf(?:[_-]?token)?|nonce|session(?:_?id)?|request_?id|trace_?id|correlation_?id|authenticity_?token)["']?\s*(?:=|:)\s*["'])[^"']*(["'])"""
 )
 
 _ERROR_PATTERNS = (
@@ -158,7 +158,7 @@ def _normalise_response_body(body: str, content_type: str = "") -> str:
 
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
     text = re.sub(
-        r"""(?ix)(<[^>]+?\bname\s*=\s*["'](?:csrf|xsrf|nonce|session(?:_?id)?|authenticity_?token)["'][^>]*?\bvalue\s*=\s*["'])[^"']*(["'])""",
+        r"""(?ix)(<[^>]+?\bname\s*=\s*["'](?:csrf(?:[_-]?token)?|xsrf(?:[_-]?token)?|nonce|session(?:_?id)?|authenticity_?token)["'][^>]*?\bvalue\s*=\s*["'])[^"']*(["'])""",
         r"\1<dynamic>\2",
         text,
     )
