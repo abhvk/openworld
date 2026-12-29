@@ -164,9 +164,9 @@ function appendSqliLog(message, timestamp) {
   const log = $("sqli-log");
   if (!log) return;
   const stamp = timestamp ? new Date(timestamp).toLocaleTimeString() : new Date().toLocaleTimeString();
-  const clean = String(message ?? "").replace(/[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]/g, " ");
-  const lines = (log.textContent + (log.textContent ? "\\n" : "") + "[" + stamp + "] " + clean).split("\\n");
-  log.textContent = lines.slice(-300).join("\\n");
+  const clean = String(message ?? "").replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, " ");
+  const lines = (log.textContent + (log.textContent ? "\n" : "") + "[" + stamp + "] " + clean).split("\n");
+  log.textContent = lines.slice(-300).join("\n");
   log.scrollTop = log.scrollHeight;
 }
 

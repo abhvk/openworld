@@ -177,7 +177,7 @@ def scan_sql_injection(url: str, cancelled: Event, report=None, fetcher=None) ->
                 findings.append({
                     "parameter": safe_name,
                     "type": "Database error disclosure",
-                    "severity": "High",
+                    "severity": "Medium",
                     "confidence": "High",
                     "evidence": f"A database error signature ({db_name}) appeared only after a quote variation.",
                 })
@@ -208,7 +208,7 @@ def scan_sql_injection(url: str, cancelled: Event, report=None, fetcher=None) ->
             findings.append({
                 "parameter": safe_name,
                 "type": "Boolean response differential",
-                "severity": "High",
+                "severity": "Medium",
                 "confidence": "Medium",
                 "evidence": (
                     f"True-condition response similarity to baseline: {true_ratio:.0%}; "
