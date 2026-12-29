@@ -7,7 +7,7 @@ def write_installed_layout(root):
     app = root / "app"
     app.mkdir(parents=True)
     (app / "main.py").write_text("print('OpenWorld')", encoding="utf-8")
-    (app / "index.html").write_text("<html></html>", encoding="utf-8")
+    (app / "app_shell.html").write_text("<html></html>", encoding="utf-8")
     (root / "state.json").write_text(
         json.dumps({"repo": backend.REPO, "sha": "a" * 40}),
         encoding="utf-8",
