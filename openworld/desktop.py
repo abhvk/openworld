@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication, QMainWindow, QStackedWidget
 from backend import Api
 from openworld.config import DATA_DIR
 from openworld.native_browser import NativeBrowserWidget
-from openworld.tor import load_settings, proxy_listener_available
+from openworld.tor import load_settings
 
 
 APP_ROOT = Path(__file__).resolve().parent.parent
