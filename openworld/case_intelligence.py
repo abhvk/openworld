@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS evidence (
     source_tool TEXT NOT NULL,
     source_type TEXT NOT NULL,
     target TEXT NOT NULL,
+    target_key TEXT NOT NULL DEFAULT '',
     source_url TEXT NOT NULL DEFAULT '',
     collected_at TEXT NOT NULL,
     content_type TEXT NOT NULL,
@@ -51,6 +52,27 @@ CREATE TABLE IF NOT EXISTS evidence (
 );
 CREATE INDEX IF NOT EXISTS idx_evidence_case_collected
     ON evidence(case_id, collected_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS change_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id INTEGER NOT NULL,
+    source_tool TEXT NOT NULL,
+    target TEXT NOT NULL,
+    category TEXT NOT NULL,
+    change_type TEXT NOT NULL,
+    item_key TEXT NOT NULL,
+    previous_value TEXT NOT NULL DEFAULT '',
+    current_value TEXT NOT NULL DEFAULT '',
+    previous_evidence_id INTEGER REFERENCES evidence(id) ON DELETE SET NULL,
+    current_evidence_id INTEGER NOT NULL REFERENCES evidence(id) ON DELETE CASCADE,
+    detected_at TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    metadata_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_change_events_case_detected
+    ON change_events(case_id, detected_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_change_events_case_tool_target
+    ON change_events(case_id, source_tool, target);
 
 CREATE TABLE IF NOT EXISTS entities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -117,6 +139,14 @@ def now_text() -> str:
 
 def ensure_schema(db) -> None:
     db.executescript(SCHEMA)
+    columns = {row[1] for row in db.execute("PRAGMA table_info(evidence)").fetchall()}
+    if "target_key" not in columns:
+        db.execute("ALTER TABLE evidence ADD COLUMN target_key TEXT NOT NULL DEFAULT ''")
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_evidence_case_tool_target "
+        "ON evidence(case_id, source_tool, target_key, id DESC)"
+    )
+    _backfill_target_keys(db)
     _backfill_entity_observations(db)
 
 
@@ -131,6 +161,259 @@ def log_event(db, case_id: int, event_type: str, message: str, metadata=None) ->
             json.dumps(metadata or {}, ensure_ascii=False, separators=(",", ":")),
         ),
     )
+
+
+
+def _target_key(target: str) -> str:
+    """Stable target key; retain public query parameters and redact secret values."""
+    raw = str(target or "").strip()
+    try:
+        parsed = urlsplit(raw)
+        if parsed.scheme.lower() in {"http", "https"} and parsed.hostname:
+            host = parsed.hostname.casefold()
+            if ":" in host:
+                host = f"[{host}]"
+            if parsed.port:
+                host += f":{parsed.port}"
+            query = [
+                (key, "[REDACTED]" if key.casefold() in SENSITIVE_QUERY_KEYS else value)
+                for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+            ]
+            return urlunsplit((
+                parsed.scheme.lower(), host, parsed.path or "/", urlencode(query), ""
+            ))
+    except ValueError:
+        pass
+    return raw.rstrip(".").casefold()
+
+
+def _backfill_target_keys(db) -> None:
+    rows = db.execute("SELECT id,target FROM evidence WHERE target_key=''").fetchall()
+    for row in rows:
+        db.execute("UPDATE evidence SET target_key=? WHERE id=?", (_target_key(row["target"]), int(row["id"])))
+
+
+def _decode_evidence_row(row) -> str | None:
+    if not _verified(row):
+        return None
+    try:
+        payload = bytes(row["content"])
+        raw = gzip.decompress(payload) if row["content_encoding"] == "gzip" else payload
+        return raw.decode("utf-8", errors="replace")
+    except (OSError, EOFError, TypeError, ValueError, KeyError):
+        return None
+
+
+def _safe_preview(value, limit: int = 1800) -> str:
+    text = str(value or "")
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _snapshot_records(tool: str, target: str, output: str):
+    """Build stable comparable records from a successful collector result.
+
+    Absence is only represented as not_observed for complete record-set sources.
+    It is never treated as proof that a record was deleted.
+    """
+    records: dict[str, str] = {}
+    absence_meaningful = False
+
+    if tool == "dns":
+        addresses = set()
+        for candidate in IPV4_RE.findall(output) + IPV6_RE.findall(output):
+            try:
+                addresses.add(str(ipaddress.ip_address(candidate.strip("[](),;."))))
+            except ValueError:
+                continue
+        if not addresses:
+            return None
+        records = {"address|" + value: value for value in addresses}
+        return "DNS address", records, True
+
+    if tool == "subdomains":
+        raw = str(output or "").strip()
+        if not raw or any(token in raw.casefold() for token in ("traceback", "exception:", "error:")):
+            return None
+        root = str(target or "").casefold().rstrip(".")
+        hosts = {
+            value.casefold().rstrip(".")
+            for value in DOMAIN_RE.findall(raw)
+            if value.casefold().rstrip(".").endswith("." + root)
+        }
+        records = {"subdomain|" + value: value for value in hosts}
+        return "Subdomain", records, True
+
+    if tool == "headers":
+        raw = str(output or "")
+        status = re.search(r"(?im)^status:\s*(\d{3})\s*$", raw)
+        if not status:
+            return None
+        headers = {}
+        for line in raw.splitlines():
+            if ":" not in line:
+                continue
+            name, value = line.split(":", 1)
+            name = name.strip().casefold()
+            if not re.fullmatch(r"[a-z0-9!#$%&'*+.^_|~-]{1,100}", name):
+                continue
+            if name in {"set-cookie", "set-cookie2", "authorization", "proxy-authorization"}:
+                value = "[REDACTED]"
+            else:
+                value = " ".join(value.split())
+                if value.lower().startswith(("http://", "https://")):
+                    value = safe_source_url(value) or "[URL]"
+                elif "?" in value:
+                    parsed_value = urlsplit(value)
+                    safe_query = [
+                        (key, "[REDACTED]" if key.casefold() in SENSITIVE_QUERY_KEYS else item)
+                        for key, item in parse_qsl(parsed_value.query, keep_blank_values=True)
+                    ]
+                    value = urlunsplit((
+                        parsed_value.scheme, parsed_value.netloc, parsed_value.path,
+                        urlencode(safe_query), parsed_value.fragment,
+                    ))
+            headers["header|" + name] = _safe_preview(value, 1000)
+        headers["response|status"] = status.group(1)
+        return "HTTP header", headers, True
+
+    if tool == "page":
+        crawl = _page_payload(output)
+        if not crawl or crawl.get("status") != "completed":
+            return None
+        pages = crawl.get("pages") if isinstance(crawl.get("pages"), list) else []
+        for page in pages[:250]:
+            if not isinstance(page, dict) or not page.get("url") or page.get("error"):
+                continue
+            page_url = str(page.get("url"))
+            text_value = " ".join(str(page.get("text") or "").split())
+            html_value = str(page.get("html") or "")
+            links = sorted({
+                str(item) for item in (page.get("links") or [])[:500]
+                if isinstance(item, str) and item.startswith(("http://", "https://"))
+            })
+            summary = {
+                "url": page_url,
+                "status": int(page.get("status") or 0),
+                "title": str(page.get("title") or "")[:400],
+                "text_sha256": hashlib.sha256(text_value.encode("utf-8")).hexdigest(),
+                "html_sha256": hashlib.sha256(html_value.encode("utf-8")).hexdigest(),
+                "links_sha256": hashlib.sha256(
+                    json.dumps(links, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                ).hexdigest(),
+                "text_preview": _safe_preview(text_value, 700),
+                "link_count": len(links),
+                "truncated": bool(page.get("truncated")),
+            }
+            safe_page_url = safe_source_url(page_url) or page_url
+            summary["url"] = safe_page_url
+            records["page|" + safe_page_url] = json.dumps(summary, ensure_ascii=False, separators=(",", ":"))
+        if not records:
+            return None
+        return "Page", records, False
+
+    if tool == "tls":
+        try:
+            data = json.loads(output)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("certificate"), dict):
+            return None
+        certificate = data["certificate"]
+        records = {
+            "certificate|leaf_sha256": str(certificate.get("sha256") or ""),
+            "certificate|serial_number": str(certificate.get("serial_number") or ""),
+            "certificate|subject": json.dumps(certificate.get("subject") or [], sort_keys=True, ensure_ascii=False),
+            "certificate|issuer": json.dumps(certificate.get("issuer") or [], sort_keys=True, ensure_ascii=False),
+            "certificate|not_before": str(certificate.get("not_before") or ""),
+            "certificate|not_after": str(certificate.get("not_after") or ""),
+            "certificate|subject_alt_names": json.dumps(certificate.get("subject_alt_names") or [], sort_keys=True, ensure_ascii=False),
+            "connection|verified": str(bool(data.get("verified"))).lower(),
+            "connection|protocol": str(data.get("protocol") or ""),
+            "connection|cipher": str(data.get("cipher") or ""),
+        }
+        return "TLS certificate", records, False
+
+    return None
+
+
+def _record_snapshot_changes(
+    db, case_id: int, tool: str, target: str, target_key: str,
+    output: str, evidence_id: int, detected_at: str,
+) -> int:
+    current = _snapshot_records(tool, target, output)
+    if current is None:
+        return 0
+    category, current_records, absence_meaningful = current
+    previous_rows = db.execute(
+        """
+        SELECT id,content_encoding,content,sha256,byte_length
+        FROM evidence
+        WHERE case_id=? AND source_tool=? AND target_key=? AND id<?
+        ORDER BY id DESC LIMIT 50
+        """,
+        (int(case_id), str(tool), target_key, int(evidence_id)),
+    ).fetchall()
+    previous = None
+    previous_records = None
+    for candidate in previous_rows:
+        previous_output = _decode_evidence_row(candidate)
+        if previous_output is None:
+            continue
+        prior = _snapshot_records(tool, target, previous_output)
+        if prior is None:
+            continue
+        previous = candidate
+        _, previous_records, _ = prior
+        break
+    if previous is None or previous_records is None:
+        return 0
+
+    changes = []
+    for key in sorted(set(previous_records) | set(current_records)):
+        old_value = previous_records.get(key, "")
+        new_value = current_records.get(key, "")
+        if key not in previous_records:
+            changes.append((key, "added", "", new_value))
+        elif key not in current_records:
+            if absence_meaningful:
+                changes.append((key, "not_observed", old_value, ""))
+        elif old_value != new_value:
+            changes.append((key, "changed", old_value, new_value))
+
+    count = 0
+    for key, change_type, old_value, new_value in changes[:600]:
+        item_key = key.split("|", 1)[-1]
+        note = (
+            "Present in this successful snapshot." if change_type == "added" else
+            "Present in the previous snapshot but not observed in this successful snapshot; this does not confirm deletion."
+            if change_type == "not_observed" else
+            "The observed value differs between the two successful snapshots."
+        )
+        db.execute(
+            """
+            INSERT INTO change_events(
+                case_id,source_tool,target,category,change_type,item_key,
+                previous_value,current_value,previous_evidence_id,current_evidence_id,
+                detected_at,note,metadata_json
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                int(case_id), str(tool), _safe_preview(safe_source_url(target) or target, 1000), category,
+                change_type, _safe_preview(item_key, 1200),
+                _safe_preview(old_value), _safe_preview(new_value),
+                int(previous["id"]), int(evidence_id), detected_at, note,
+                json.dumps({"source_tool": tool, "target_key": target_key}, separators=(",", ":")),
+            ),
+        )
+        count += 1
+
+    if count:
+        log_event(
+            db, case_id, "changes_detected",
+            f"{count} change(s) detected in {tool} snapshot for {_safe_preview(target, 120)}.",
+            {"evidence_id": evidence_id, "previous_evidence_id": int(previous["id"]), "change_count": count},
+        )
+    return count
 
 
 def safe_source_url(value: str) -> str:
@@ -265,8 +548,12 @@ def save_finding_evidence(db, case_id: int, finding_id: int, tool: str, target: 
     digest = hashlib.sha256(raw).hexdigest()
     compressed = gzip.compress(raw, compresslevel=6, mtime=0)
     source_url = safe_source_url(target)
-    source_type = "url_crawl" if tool == "page" else ("http_response" if tool == "headers" else "lookup_result")
-    content_type = "application/json" if tool == "page" else "text/plain; charset=utf-8"
+    source_type = (
+        "url_crawl" if tool == "page" else
+        "http_response" if tool == "headers" else
+        "tls_certificate" if tool == "tls" else "lookup_result"
+    )
+    content_type = "application/json" if tool in {"page", "tls"} else "text/plain; charset=utf-8"
     metadata = {
         "collection_method": f"OpenWorld {tool} module",
         "source_tool": tool,
@@ -275,20 +562,26 @@ def save_finding_evidence(db, case_id: int, finding_id: int, tool: str, target: 
         "content_sha256": digest,
         "encoding": "UTF-8",
     }
+    target_key = _target_key(str(target))
+    metadata["target_key"] = target_key
     cursor = db.execute(
         """
         INSERT INTO evidence(
-            case_id,finding_id,source_tool,source_type,target,source_url,collected_at,
+            case_id,finding_id,source_tool,source_type,target,target_key,source_url,collected_at,
             content_type,content_encoding,content,sha256,byte_length,metadata_json
-        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """,
         (
-            case_id, finding_id, tool, source_type, str(target), source_url, observed_at,
+            case_id, finding_id, tool, source_type, str(target), target_key, source_url, observed_at,
             content_type, "gzip", compressed, digest, len(raw),
             json.dumps(metadata, ensure_ascii=False, separators=(",", ":")),
         ),
     )
     evidence_id = int(cursor.lastrowid)
+    _record_snapshot_changes(
+        db, case_id, str(tool), str(target), target_key, str(output),
+        evidence_id, observed_at,
+    )
     log_event(
         db, case_id, "evidence_collected",
         f"Evidence OW-E{evidence_id} collected from {tool}.",
@@ -486,6 +779,23 @@ def load_case_intelligence(db, case_id: int) -> dict:
     ).fetchall()
     relationships = [dict(row) for row in relation_rows]
 
+
+    change_rows = db.execute(
+        """
+        SELECT c.id,c.source_tool,c.target,c.category,c.change_type,c.item_key,
+               c.previous_value,c.current_value,c.previous_evidence_id,c.current_evidence_id,
+               c.detected_at,c.note,
+               CASE WHEN c.previous_evidence_id IS NULL THEN ''
+                    ELSE 'OW-E' || c.previous_evidence_id END AS previous_evidence_ref,
+               'OW-E' || c.current_evidence_id AS current_evidence_ref
+        FROM change_events c
+        WHERE c.case_id=?
+        ORDER BY c.detected_at DESC,c.id DESC
+        LIMIT 1000
+        """,
+        (case_id,),
+    ).fetchall()
+    changes = [dict(row) for row in change_rows]
     event_rows = db.execute(
         """
         SELECT id,event_type,message,created_at,metadata_json
@@ -511,6 +821,11 @@ def load_case_intelligence(db, case_id: int) -> dict:
         "entity_count": len(entities),
         "relationship_count": len(relationships),
         "evidence_count": len(evidence),
+        "changes": changes,
+        "change_count": len(changes),
+        "change_added_count": sum(1 for item in changes if item["change_type"] == "added"),
+        "change_changed_count": sum(1 for item in changes if item["change_type"] == "changed"),
+        "change_not_observed_count": sum(1 for item in changes if item["change_type"] == "not_observed"),
     }
 
 

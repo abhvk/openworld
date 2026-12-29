@@ -147,6 +147,9 @@ async function run(tool, label) {
           } catch {
             out.textContent = current.output || "(No output)";
           }
+        } else if (tool === "tls") {
+          try { out.textContent = JSON.stringify(JSON.parse(current.output || "{}"), null, 2); }
+          catch { out.textContent = current.output || "(No output)"; }
         } else {
           out.textContent = current.output || "(No output)";
         }
@@ -242,6 +245,9 @@ function show(view, focusId = "") {
   if (view === "needs") loadNeeds();
   if (view === "intelligence" && typeof window.loadEntityIntelligence === "function") {
     window.loadEntityIntelligence();
+  }
+  if (view === "changes" && typeof window.loadChangeHistory === "function") {
+    window.loadChangeHistory();
   }
   if (view === "cases") {
     loadCase().then(() => {
