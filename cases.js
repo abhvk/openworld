@@ -432,6 +432,8 @@ function renderPage(page, terms) {
   return box;
 }
 
+let currentCaseSnapshot = null;
+
 function formatBytes(value) {
   const bytes = Math.max(0, Number(value) || 0);
   if (bytes < 1024) return bytes + " B";
@@ -478,6 +480,7 @@ async function inspectEvidence(evidenceId) {
 }
 
 function renderCaseIntelligence(data) {
+  currentCaseSnapshot = data;
   const evidence = data.evidence || [];
   const entities = data.entities || [];
   const relationships = data.relationships || [];
@@ -628,8 +631,9 @@ async function loadCase() {
 }
 
 $("entity-search").addEventListener("input", () => {
-  const id = caseId();
-  if (id && !$("cases").hidden) loadCase();
+  if (currentCaseSnapshot && !$("cases").hidden) {
+    renderCaseIntelligence(currentCaseSnapshot);
+  }
 });
 
 $("case").onchange = () => {
