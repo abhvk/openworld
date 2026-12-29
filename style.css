@@ -260,3 +260,19 @@ button:disabled { opacity: .5; cursor: default; }
   .resume-task { align-items: flex-start; }
   .browser-surface { min-height: 360px; }
 }
+
+
+.browser-mode-toggle {
+  display: inline-flex; align-items: center; gap: 8px; margin: 4px 0 8px;
+  padding: 7px 9px; color: #cbd5df; background: #121820;
+  border: 1px solid #2d3846; font-size: 12px;
+}
+.browser-mode-toggle input { width: auto; margin: 0; flex: 0 0 auto; }
+.browser-diagnostic {
+  margin: 8px 0; padding: 9px 11px; white-space: pre-line;
+  border: 1px solid #8a6a2d; border-left: 3px solid #d6a642;
+  background: #211d15; color: #e7d4a5; font-size: 12px; line-height: 1.5;
+}
+.browser-diagnostic-details { margin: 7px 0; padding: 7px 9px; border: 1px solid #2d3846; background: #121820; }
+.browser-diagnostic-details summary { cursor: pointer; color: #9eabb8; font-size: 11px; }
+#browser-diagnostic-log { max-height: 180px; overflow: auto; color: #9eabb8; font: 10px/1.5 "Cascadia Code", Consolas, monospace; }
