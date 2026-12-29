@@ -212,10 +212,10 @@ async function checkVersion() {
     } else if (updateAvailable && canInstall) {
       status = "A newer version is available.\n\nWhat changed:\n" + v.notes +
         "\n\nChoose Update now to close OpenWorld, install the latest version, and restart.";
-    } else if (updateAvailable && !v.can_update) {
-      status = "A newer version is available, but this copy was not started by the OpenWorld Windows installer. Install the latest Setup build to enable one-click updates.";
     } else if (updateAvailable && !v.app_ready) {
       status = "A newer version is available, but the application folder is incomplete. Repair it with OpenWorld Setup first.";
+    } else if (updateAvailable && !v.can_update) {
+      status = "A newer version is available, but this copy was not started by the OpenWorld Windows installer. Install the latest Setup build to enable one-click updates.";
     } else {
       status = "You're up to date.";
     }
