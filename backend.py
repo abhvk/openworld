@@ -8,6 +8,7 @@ import subprocess
 import time
 import threading
 import urllib.request
+from urllib.parse import urlsplit
 import webbrowser
 from importlib import metadata
 from pathlib import Path
