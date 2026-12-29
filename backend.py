@@ -1,6 +1,7 @@
 import json, os, re, shutil, socket, subprocess, urllib.request
 from importlib import metadata
 from pathlib import Path
+from xml.etree import ElementTree
 
 DATA = Path(__file__).resolve().parent.parent
 REPO = "abhvk/openworld"
@@ -63,12 +64,13 @@ class Api:
     def version(self):
         state = DATA / "state.json"
         current = json.loads(state.read_text())["sha"] if state.exists() else ""
-        request = urllib.request.Request(f"https://api.github.com/repos/{REPO}/commits/HEAD",
+        request = urllib.request.Request(f"https://github.com/{REPO}/commits.atom",
                                          headers={"User-Agent": "OpenWorld"})
         with urllib.request.urlopen(request, timeout=20) as r:
-            latest = json.load(r)
-        return {"current": current[:7], "latest": latest["sha"][:7],
-                "notes": latest["commit"]["message"], "update": current != latest["sha"]}
+            entry = ElementTree.fromstring(r.read()).find("{http://www.w3.org/2005/Atom}entry")
+        latest = entry.findtext("{http://www.w3.org/2005/Atom}id").rsplit("/", 1)[1]
+        notes = entry.findtext("{http://www.w3.org/2005/Atom}title").strip()
+        return {"current": current[:7], "latest": latest[:7], "notes": notes, "update": current != latest}
 
     def update(self):
         import webview
