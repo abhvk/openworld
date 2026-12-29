@@ -1,12 +1,11 @@
 """Isolated Playwright browser used by OpenWorld's browser and SQLi workspaces.
 
-All Playwright objects live on one dedicated worker thread. The desktop UI receives
-screenshots and a structured DOM inventory; the remote page never runs inside pywebview.
+All Playwright objects live on one dedicated worker thread. SQLi receives a structured
+DOM inventory; the native desktop browser renders live content in its own isolated view.
 """
 
 from __future__ import annotations
 
-import base64
 import re
 import subprocess
 import sys
@@ -307,7 +306,6 @@ class PlaywrightBrowser:
             return {
                 "url": "",
                 "title": "Blank page",
-                "screenshot": "",
                 "analysis": self._empty_analysis(),
                 "can_back": False,
                 "browser_engine": self._browser_engine,
@@ -321,7 +319,6 @@ class PlaywrightBrowser:
             analysis = self._inspect_internal()
         else:
             analysis = self._last_analysis
-        shot = self._page.screenshot(type="jpeg", quality=68, animations="disabled")
         body = ""
         try:
             body = self._page.locator("body").inner_text(timeout=1500)[:2500]
@@ -338,7 +335,6 @@ class PlaywrightBrowser:
         return {
             "url": self._page.url,
             "title": analysis.get("title", ""),
-            "screenshot": "data:image/jpeg;base64," + base64.b64encode(shot).decode("ascii"),
             "analysis": analysis,
             "can_back": bool(self._page.evaluate("() => history.length > 1")),
             "browser_engine": self._browser_engine,
