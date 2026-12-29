@@ -157,20 +157,31 @@ const icons = {
   wifi: "M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0M12 20h.01",
   refresh: "M20 11a8 8 0 1 0-2 6M20 4v7h-7",
   mail: "M3 5h18v14H3zM3 6l9 7 9-7",
-  shield: "M12 3l8 3v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6zM9 12l2 2 4-4"
+  shield: "M12 3l8 3v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6zM9 12l2 2 4-4",
+  pin: "M16 3l5 5-4 1-4 4-1 7-3-3-3-3 7-1 4-4z"
 };
 document.querySelectorAll("[data-icon]").forEach(b => b.insertAdjacentHTML("afterbegin",
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[b.dataset.icon] + '"/></svg>'));
 
-function show(view) {
+function show(view, focusId = "") {
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== view);
-  document.querySelectorAll(".nav").forEach(n => n.classList.toggle("active", n.dataset.view === view));
+  document.querySelectorAll(".nav").forEach(n =>
+    n.classList.toggle("active", n.dataset.view === view && (n.dataset.focus || "") === focusId));
   if (view === "needs") loadNeeds();
-  if (view === "cases") loadCase();
+  if (view === "cases") {
+    loadCase().then(() => {
+      if (focusId) {
+        const section = $("case-watchwords");
+        const input = $(focusId);
+        section?.scrollIntoView({ behavior: "smooth", block: "start" });
+        input?.focus();
+      }
+    });
+  }
   if (view === "wifi") scanWifi();
   if (view === "update") checkVersion();
 }
-document.querySelectorAll(".nav").forEach(n => n.onclick = () => show(n.dataset.view));
+document.querySelectorAll(".nav").forEach(n => n.onclick = () => show(n.dataset.view, n.dataset.focus || ""));
 
 async function loadNeeds() {
   const rows = await window.pywebview.api.requirements();
@@ -191,8 +202,12 @@ async function checkVersion() {
   $("info").textContent = "Checking...";
   try {
     const v = await window.pywebview.api.version();
-    $("info").textContent = "Installed: " + (v.current || "unknown") + "\nLatest: " + v.latest + "\n\n" +
-      (v.update ? "What changed:\n" + v.notes + "\n\nAutomatic installation is disabled; review updates before installing." : "You're up to date.");
+    const status = !v.current
+      ? "The installed commit could not be identified. This copy will not be marked outdated, which prevents repeated false update alerts. Run OpenWorld from a Git clone or provide its build marker to enable exact comparison."
+      : v.update
+        ? "A newer version is available.\n\nWhat changed:\n" + v.notes + "\n\nAutomatic installation is disabled; review updates before installing."
+        : "You're up to date.";
+    $("info").textContent = "Installed: " + (v.current || "unknown") + "\nLatest: " + v.latest + "\n\n" + status;
   } catch (e) {
     $("info").textContent = "Couldn't check: " + e.message;
   }

@@ -44,9 +44,9 @@ A reported indicator is not proof of exploitability; confirm it manually in a co
 
 The Lookup field accepts a domain, IP address or full HTTP(S) URL, including a path and all query parameters. OpenWorld splits the URL into scheme, host, port, path and query values. Domain/IP tools use the hostname; HTTP headers and URL crawling use the complete URL. URL crawling follows same-origin HTML links to a maximum depth of three and a maximum of 40 pages. It is GET-only, does not submit forms or use authentication, and does not follow links to other origins. Some sites assign side effects to GET URLs, so crawl only systems you are authorized to inspect.
 
-Each case can store pinned words or phrases. OpenWorld checks these against the saved HTML source and extracted page text for all crawled pages in that case. Adding a new pinned term rechecks existing crawls; matching pages are highlighted in the case page list and on the relationship map. Pinned terms and page HTML remain in the existing case database. Case exports include highlighted matches.
+Each case can store pinned words or phrases. Open the **Pinned words** item in the left sidebar (or use the panel at the top of Case map), select an active case, enter a word or phrase and choose **Pin word**. OpenWorld checks these against the saved HTML source and extracted page text for all crawled pages in that case. Adding a new pinned term rechecks existing crawls; matching pages are highlighted in the case page list and on the relationship map. Pinned terms and page HTML remain in the existing case database. Case exports include highlighted matches.
 
 ## Updates
 
-Version checks are informational. Automatic replacement of application files is intentionally disabled until a signed, rollback-capable updater is implemented. Review source changes before installing them.
+Version checks are informational. For a Git checkout, OpenWorld reads the installed commit from `.git`; a valid `state.json` commit marker is used as a fallback. If neither is available, the installed revision is shown as unknown and the app suppresses the update warning rather than repeatedly reporting a false positive. Automatic replacement of application files is intentionally disabled until a signed, rollback-capable updater is implemented. Review source changes before installing them.
 
