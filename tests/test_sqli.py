@@ -59,6 +59,23 @@ def test_scan_without_parameters_performs_only_baseline_request():
     assert "baseline-only" in payload["observations"][0]
 
 
+def test_scan_excludes_sensitive_query_parameters_by_name():
+    calls = []
+
+    def fake_fetch(url, cancelled):
+        calls.append(url)
+        return {"status": 200, "body": "<html><body>Stable normal page content for this endpoint.</body></html>", "truncated": False}
+
+    payload = json.loads(scan_sql_injection(
+        "https://example.com/search?id=10&session_token=abc", Event(), fetcher=fake_fetch
+    ))
+
+    assert len(calls) == 4
+    assert payload["parameters_tested"] == 1
+    assert "Sensitive parameter names were excluded" in payload["observations"][0]
+    assert "session_token" in payload["observations"][0]
+
+
 def test_scan_only_tests_selected_form_parameter_indexes():
     calls = []
 
