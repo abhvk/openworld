@@ -24,7 +24,9 @@ async function run(tool, label) {
   $("results").prepend(card);
   try {
     const api = window.pywebview.api;
+    const activeCase = Number($("case").value);
     out.textContent = commands.includes(tool) ? await api.command(tool, target) : await api[tool](target);
+    if (activeCase) await api.save(activeCase, tool, target, out.textContent);
     past = [target, ...past.filter(t => t !== target)].slice(0, 20);
     drawHistory();
   } catch (e) {
@@ -57,6 +59,7 @@ function show(view) {
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== view);
   document.querySelectorAll(".nav").forEach(n => n.classList.toggle("active", n.dataset.view === view));
   if (view === "needs") loadNeeds();
+  if (view === "cases") loadCase();
   if (view === "wifi") scanWifi();
   if (view === "update") checkVersion();
 }

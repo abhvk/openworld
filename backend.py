@@ -2,6 +2,7 @@ import json, os, re, shutil, socket, subprocess, urllib.request
 from importlib import metadata
 from pathlib import Path
 from xml.etree import ElementTree
+from cases import Cases
 
 DATA = Path(__file__).resolve().parent.parent
 REPO = "abhvk/openworld"
@@ -14,7 +15,7 @@ def clean(target):
         raise ValueError("Enter a domain or IP, like example.com")
     return target
 
-class Api:
+class Api(Cases):
     def dns(self, target):
         found = socket.getaddrinfo(clean(target), None)
         return "\n".join(sorted({item[4][0] for item in found}))

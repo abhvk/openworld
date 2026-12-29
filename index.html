@@ -10,9 +10,14 @@
 <aside id="side">
   <h1>OpenWorld</h1>
   <button class="nav active" data-view="lookup" data-icon="search">Lookup</button>
+  <button class="nav" data-view="cases" data-icon="box">Case map</button>
   <button class="nav" data-view="wifi" data-icon="wifi">Wi-Fi explorer</button>
   <button class="nav" data-view="needs" data-icon="box">Requirements</button>
   <button class="nav" data-view="update" data-icon="download">New version</button>
+  <h2>Active case</h2>
+  <select id="case"></select>
+  <input id="casename" placeholder="New case name">
+  <button id="addcase" data-icon="file">Create case</button>
   <h2>History</h2>
   <ul id="past"></ul>
   <button id="clear" data-icon="trash">Clear history</button>
@@ -22,6 +27,9 @@
   <div id="lookup" class="view">
     <input id="target" placeholder="Domain or IP, like example.com" autofocus>
     <div class="tools">
+      <button id="all" data-icon="refresh">Run all</button>
+      <button data-tool="subdomains" data-icon="route">Subdomains</button>
+      <button data-tool="mail" data-icon="file">Email records</button>
       <button data-tool="dns" data-icon="globe">DNS</button>
       <button data-tool="whois" data-icon="user">WHOIS</button>
       <button data-tool="headers" data-icon="file">HTTP headers</button>
@@ -31,6 +39,12 @@
       <button data-tool="tracert" data-icon="route">Traceroute</button>
     </div>
     <div id="results"></div>
+  </div>
+  <div id="cases" class="view" hidden>
+    <header><h2>Case map</h2><button id="export" data-icon="download">Export report</button></header>
+    <p id="casenote"></p>
+    <svg id="map" viewBox="0 0 900 640"></svg>
+    <div id="findings"></div>
   </div>
   <div id="wifi" class="view" hidden>
     <header><h2>Nearby Wi-Fi</h2><button id="scan" data-icon="refresh">Refresh</button></header>
@@ -49,5 +63,6 @@
   </div>
 </main>
 <script src="app.js"></script>
+<script src="cases.js"></script>
 </body>
 </html>

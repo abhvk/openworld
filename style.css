@@ -12,7 +12,7 @@ input { width: 100%; }
 input:focus { outline: 1px solid #35d0ba; }
 button { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 button:hover, button:focus-visible { border-color: #35d0ba; }
-svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
+button svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
 .nav { background: none; border: 0; border-left: 3px solid transparent; }
 .nav.active { background: #1a222c; border-left-color: #35d0ba; }
 .tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
@@ -25,3 +25,12 @@ table { width: 100%; border-collapse: collapse; margin-top: 12px; }
 th, td { text-align: left; padding: 9px; border: 1px solid #26303b; overflow-wrap: anywhere; }
 .ok { color: #4ade80; } .missing { color: #fb7185; }
 code { user-select: all; }
+select { font: inherit; color: inherit; background: #1a222c; border: 1px solid #2d3846; padding: 8px; }
+aside > * { flex-shrink: 0; }
+#map { width: 100%; height: auto; flex: none; background: #121820; border: 1px solid #26303b; margin-bottom: 12px; }
+#map line { stroke: #2d3846; }
+#map rect { fill: #e8edf2; }
+#map rect.main { fill: #35d0ba; }
+#map text { fill: #e8edf2; font-size: 11px; }
+#map g { cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
