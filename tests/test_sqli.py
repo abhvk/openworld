@@ -227,3 +227,77 @@ def test_response_comparison_reports_metadata_and_hashes_without_body_content():
     assert len(comparison["reference_sha256"]) == 64
     assert len(comparison["candidate_sha256"]) == 64
     assert "Widget" not in json.dumps(comparison)
+
+
+
+def test_database_error_indicator_is_verified_only_when_the_same_signature_repeats():
+    calls = []
+
+    def fake_fetch(url, cancelled):
+        calls.append(url)
+        stable = "<html><body>Product lookup returns a stable item record and detailed description.</body></html>"
+        error = "<html><body>You have an error in your SQL syntax; check the MySQL manual.</body></html>"
+        body = error if len(calls) in (3, 4) else stable
+        return {"status": 200, "content_type": "text/html", "body": body, "truncated": False}
+
+    payload = json.loads(scan_sql_injection(
+        "https://example.com/item?id=10", Event(), fetcher=fake_fetch
+    ))
+
+    assert len(calls) == 6
+    finding = next(item for item in payload["findings"] if item["type"] == "Database error disclosure")
+    assert finding["verification"]["state"] == "verified_indicator"
+    assert finding["verification"]["samples"] == 2
+    assert finding["verification"]["matching_signatures"] == ["MySQL"]
+    assert finding["confidence"] == "Medium"
+    assert payload["requests_sent"] == 6
+    assert payload["requests_planned_max"] == 6
+
+
+def test_database_error_candidate_is_inconclusive_when_repeat_does_not_match():
+    calls = []
+
+    def fake_fetch(url, cancelled):
+        calls.append(url)
+        stable = "<html><body>Product lookup returns a stable item record and detailed description.</body></html>"
+        error = "<html><body>You have an error in your SQL syntax; check the MySQL manual.</body></html>"
+        body = error if len(calls) == 3 else stable
+        return {"status": 200, "content_type": "text/html", "body": body, "truncated": False}
+
+    payload = json.loads(scan_sql_injection(
+        "https://example.com/item?id=10", Event(), fetcher=fake_fetch
+    ))
+
+    finding = next(item for item in payload["findings"] if item["type"] == "Database error disclosure")
+    assert finding["verification"]["state"] == "inconclusive"
+    assert finding["confidence"] == "Low"
+    assert "did not reproduce" in " ".join(payload["observations"])
+
+
+def test_boolean_indicator_requires_a_consistent_second_true_false_pair():
+    calls = []
+    baseline = "<html><body>Item 10: Widget details available with stock and product information.</body></html>"
+    false_body = "<html><body>No matching records were returned for this search; revise your product filters and try again.</body></html>"
+
+    def fake_fetch(url, cancelled):
+        calls.append(url)
+        if len(calls) in (1, 2, 4, 6):
+            body = baseline
+        elif len(calls) in (5, 7):
+            body = false_body
+        else:
+            body = baseline
+        return {"status": 200, "content_type": "text/html", "body": body, "truncated": False}
+
+    payload = json.loads(scan_sql_injection(
+        "https://example.com/item?id=10", Event(), fetcher=fake_fetch
+    ))
+
+    assert len(calls) == 7
+    finding = next(item for item in payload["findings"] if item["type"] == "Boolean response differential")
+    assert finding["verification"]["state"] == "verified_indicator"
+    assert finding["verification"]["corroborating_pairs"] == 2
+    assert finding["verification"]["samples"] == 4
+    assert finding["confidence"] == "Medium"
+    assert payload["requests_sent"] == 7
+    assert payload["requests_planned_max"] == 7

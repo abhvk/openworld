@@ -291,12 +291,20 @@ function renderSqliResult(raw) {
   }));
   $("sqli-findings").replaceChildren(...findings.map(item => {
     const tr = document.createElement("tr");
-    [item.parameter, item.type, item.severity, item.confidence, item.evidence].forEach(value => {
+    const verification = item.verification || {};
+    const verificationLabel = verification.state === "verified_indicator"
+      ? "Verified indicator · " + (verification.samples || 0) + " samples"
+      : verification.state === "inconclusive"
+        ? "Inconclusive · " + (verification.samples || 0) + " sample(s)"
+        : "Not repeated";
+    [item.parameter, item.type, item.severity, item.confidence, verificationLabel, item.evidence].forEach(value => {
       const td = document.createElement("td");
       td.textContent = String(value || "");
       tr.append(td);
     });
     if (item.severity === "High") tr.cells[2].className = "missing";
+    if (verification.state === "verified_indicator") tr.cells[4].className = "ok";
+    else if (verification.state === "inconclusive") tr.cells[4].className = "missing";
     return tr;
   }));
   $("sqli-observations").textContent = observations.join("\n") || "No additional observations.";
