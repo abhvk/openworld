@@ -49,7 +49,9 @@ function renderPageInventory(analysis) {
         ? "Same-origin GET · " + form.fields.filter(field => field.testable).length + " eligible field(s)"
         : form.method !== "GET" ? "Inventory only · form is not GET"
           : !form.same_origin ? "Inventory only · cross-origin action"
-            : "Inventory only · required hidden field present";
+            : form.sensitive_action || form.sensitive_hidden_count || form.required_hidden_count
+              ? "Inventory only · sensitive/required hidden token"
+              : "Inventory only · no eligible GET fields";
       line.append(title, action, flags);
       return line;
     }));
