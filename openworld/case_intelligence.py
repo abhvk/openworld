@@ -1286,12 +1286,16 @@ def load_case_intelligence(db, case_id: int) -> dict:
     entity_rows = db.execute(
         """
         SELECT e.id,e.entity_type,e.value,e.first_seen,e.last_seen,e.observations,
+               e.verification_status,e.verification_note,e.verification_updated_at,
+               e.merged_into_id,canonical.value AS merged_into_value,
                (SELECT COUNT(*) FROM entity_observations eo
                 WHERE eo.case_id=e.case_id AND eo.entity_id=e.id) AS evidence_count,
                (SELECT COUNT(*) FROM relationships r
-                WHERE r.case_id=e.case_id
+                WHERE r.case_id=e.case_id AND r.is_active=1
                   AND (r.source_entity_id=e.id OR r.target_entity_id=e.id)) AS relationship_count
-        FROM entities e WHERE e.case_id=?
+        FROM entities e
+        LEFT JOIN entities canonical ON canonical.id=e.merged_into_id AND canonical.case_id=e.case_id
+        WHERE e.case_id=?
         ORDER BY e.entity_type,e.value COLLATE NOCASE
         """,
         (case_id,),
@@ -1301,18 +1305,44 @@ def load_case_intelligence(db, case_id: int) -> dict:
     relation_rows = db.execute(
         """
         SELECT r.id,r.relationship_type,r.confidence,r.evidence_id,
+               r.verification_status,r.verification_note,r.verification_updated_at,
+               r.is_active,r.removed_at,r.origin,
                s.id AS source_id,s.entity_type AS source_type,s.value AS source_value,
                t.id AS target_id,t.entity_type AS target_type,t.value AS target_value,
                r.created_at
         FROM relationships r
-        JOIN entities s ON s.id=r.source_entity_id
-        JOIN entities t ON t.id=r.target_entity_id
+        JOIN entities s ON s.id=r.source_entity_id AND s.case_id=r.case_id
+        JOIN entities t ON t.id=r.target_entity_id AND t.case_id=r.case_id
         WHERE r.case_id=?
         ORDER BY r.relationship_type,s.value COLLATE NOCASE,t.value COLLATE NOCASE
         """,
         (case_id,),
     ).fetchall()
     relationships = [dict(row) for row in relation_rows]
+    duplicate_suggestions = _duplicate_candidates(db, case_id)
+    merge_rows = db.execute(
+        """
+        SELECT m.id,m.source_entity_id,m.target_entity_id,m.merged_at,m.undone_at,
+               source.value AS source_value,target.value AS target_value,
+               m.copied_evidence_ids_json,m.relationship_map_json
+        FROM entity_merge_history m
+        JOIN entities source ON source.id=m.source_entity_id AND source.case_id=m.case_id
+        JOIN entities target ON target.id=m.target_entity_id AND target.case_id=m.case_id
+        WHERE m.case_id=?
+        ORDER BY m.id DESC LIMIT 200
+        """,
+        (case_id,),
+    ).fetchall()
+    merge_history = [{
+        "id": int(row["id"]),
+        "source_entity_id": int(row["source_entity_id"]),
+        "target_entity_id": int(row["target_entity_id"]),
+        "source_value": row["source_value"],
+        "target_value": row["target_value"],
+        "merged_at": row["merged_at"],
+        "undone_at": row["undone_at"],
+        "can_undo": not bool(row["undone_at"]),
+    } for row in merge_rows]
 
 
     change_rows = db.execute(
@@ -1354,8 +1384,14 @@ def load_case_intelligence(db, case_id: int) -> dict:
         "relationships": relationships,
         "events": events,
         "entity_count": len(entities),
-        "relationship_count": len(relationships),
+        "relationship_count": sum(1 for item in relationships if item["is_active"]),
         "evidence_count": len(evidence),
+        "active_entity_count": sum(1 for item in entities if not item["merged_into_id"]),
+        "verified_entity_count": sum(1 for item in entities if item["verification_status"] == "confirmed" and not item["merged_into_id"]),
+        "disputed_entity_count": sum(1 for item in entities if item["verification_status"] == "disputed" and not item["merged_into_id"]),
+        "unverified_entity_count": sum(1 for item in entities if item["verification_status"] == "unverified" and not item["merged_into_id"]),
+        "duplicate_suggestions": duplicate_suggestions,
+        "merge_history": merge_history,
         "changes": changes,
         "change_count": len(changes),
         "change_added_count": sum(1 for item in changes if item["change_type"] == "added"),
@@ -1368,8 +1404,12 @@ def entity_detail(db, case_id: int, entity_id: int) -> dict:
     """Return an entity and the case-scoped evidence and relationships supporting it."""
     entity = db.execute(
         """
-        SELECT id,case_id,entity_type,value,first_seen,last_seen,observations
-        FROM entities WHERE case_id=? AND id=?
+        SELECT e.id,e.case_id,e.entity_type,e.value,e.first_seen,e.last_seen,e.observations,
+               e.verification_status,e.verification_note,e.verification_updated_at,
+               e.merged_into_id,canonical.value AS merged_into_value
+        FROM entities e
+        LEFT JOIN entities canonical ON canonical.id=e.merged_into_id AND canonical.case_id=e.case_id
+        WHERE e.case_id=? AND e.id=?
         """,
         (int(case_id), int(entity_id)),
     ).fetchone()
@@ -1401,11 +1441,13 @@ def entity_detail(db, case_id: int, entity_id: int) -> dict:
     relation_rows = db.execute(
         """
         SELECT r.id,r.relationship_type,r.confidence,r.evidence_id,r.created_at,
+               r.verification_status,r.verification_note,r.verification_updated_at,
+               r.is_active,r.removed_at,r.origin,
                s.id AS source_id,s.entity_type AS source_type,s.value AS source_value,
                t.id AS target_id,t.entity_type AS target_type,t.value AS target_value
         FROM relationships r
-        JOIN entities s ON s.id=r.source_entity_id
-        JOIN entities t ON t.id=r.target_entity_id
+        JOIN entities s ON s.id=r.source_entity_id AND s.case_id=r.case_id
+        JOIN entities t ON t.id=r.target_entity_id AND t.case_id=r.case_id
         WHERE r.case_id=? AND (r.source_entity_id=? OR r.target_entity_id=?)
         ORDER BY r.created_at DESC,r.id DESC
         """,
