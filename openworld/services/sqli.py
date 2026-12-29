@@ -232,6 +232,13 @@ def scan_sql_injection(
     """Run bounded, non-destructive GET checks; an unparameterized page receives baseline-only inspection."""
     url = validate_scan_url(url)
     fetch = fetcher or _fetch
+    request_count = 0
+    verification_request_budget = 0
+
+    def send(target):
+        nonlocal request_count
+        request_count += 1
+        return fetch(target, cancelled)
 
     def emit(message: str, progress: int):
         if report:
@@ -262,7 +269,7 @@ def scan_sql_injection(
 
     tested = len(test_indices)
     emit("Sending baseline GET request (no cookies or authentication headers).", 4)
-    baseline = fetch(url, cancelled)
+    baseline = send(url)
     emit(
         f"Baseline GET returned HTTP {baseline['status']} · {len(baseline['body'])} response characters.",
         6,
@@ -275,7 +282,7 @@ def scan_sql_injection(
     if tested and not cancelled.is_set():
         emit("Collecting a second baseline to check response stability.", 8)
         try:
-            baseline_repeat = fetch(url, cancelled)
+            baseline_repeat = send(url)
             baseline_comparison = _baseline_stability(baseline, baseline_repeat)
             if baseline_comparison["stable"]:
                 emit(
@@ -319,7 +326,7 @@ def scan_sql_injection(
 
         quote_response = None
         try:
-            quote_response = fetch(_replace_parameter(url, index, value + "'"), cancelled)
+            quote_response = send(_replace_parameter(url, index, value + "'"))
         except Exception as exc:
             observations.append(f"{safe_name}: quote variation could not be completed ({type(exc).__name__}).")
         if quote_response:
@@ -329,15 +336,59 @@ def scan_sql_injection(
             new_errors = _error_signatures(quote_response["body"]) - baseline_errors
             if new_errors and quote_comparison["complete"]:
                 db_name = ", ".join(sorted(new_errors))
+                verification_request_budget += 1
+                verification_state = "inconclusive"
+                verification_similarity = None
+                verification_repeat_hash = None
+                verification_samples = 1
+                repeated_errors = set()
+                try:
+                    quote_repeat = send(_replace_parameter(url, index, value + "'"))
+                    verification_samples = 2
+                    repeat_comparison = _response_comparison(quote_response, quote_repeat)
+                    repeated_errors = _error_signatures(quote_repeat.get("body", "")) - baseline_errors
+                    verification_similarity = repeat_comparison["similarity"]
+                    verification_repeat_hash = repeat_comparison["candidate_sha256"]
+                    corroborated = (
+                        baseline_stable
+                        and repeat_comparison["complete"]
+                        and repeat_comparison["status_match"]
+                        and repeat_comparison["content_type_match"]
+                        and verification_similarity >= BASELINE_STABILITY_THRESHOLD
+                        and bool(new_errors.intersection(repeated_errors))
+                    )
+                    if corroborated:
+                        verification_state = "verified_indicator"
+                    else:
+                        observations.append(
+                            f"{safe_name}: database error signature did not reproduce consistently; "
+                            "the candidate remains inconclusive."
+                        )
+                except Exception as exc:
+                    observations.append(
+                        f"{safe_name}: database error repeat check could not be completed "
+                        f"({type(exc).__name__}); the candidate remains inconclusive."
+                    )
                 findings.append({
                     "parameter": safe_name,
                     "type": "Database error disclosure",
                     "severity": "Medium",
-                    "confidence": "Medium",
+                    "confidence": "Medium" if verification_state == "verified_indicator" else "Low",
                     "evidence": (
-                        f"A database error signature ({db_name}) appeared only after a quote variation; "
-                        "repeat it in a controlled environment before confirmation."
+                        f"A database error signature ({db_name}) appeared in both quote-variation "
+                        "responses; this is a repeatable indicator, not proof of exploitable SQL injection."
+                        if verification_state == "verified_indicator" else
+                        f"A database error signature ({db_name}) appeared once or did not meet repeat "
+                        "consistency checks; manual verification is required."
                     ),
+                    "verification": {
+                        "state": verification_state,
+                        "samples": verification_samples,
+                        "baseline_stable": baseline_stable,
+                        "matching_signatures": sorted(new_errors.intersection(repeated_errors)),
+                        "normalized_similarity": verification_similarity,
+                        "repeat_sha256": verification_repeat_hash,
+                    },
                 })
             elif quote_response["status"] >= 500 and baseline["status"] < 500:
                 observations.append(
@@ -354,12 +405,12 @@ def scan_sql_injection(
             true_value = value + "' AND '1'='1"
             false_value = value + "' AND '1'='2"
         try:
-            true_response = fetch(_replace_parameter(url, index, true_value), cancelled)
+            true_response = send(_replace_parameter(url, index, true_value))
             emit(f"{safe_name}: true-condition variation returned HTTP {true_response['status']}.",
                  14 + int(78 * ordinal / max(1, tested)))
             if cancelled.is_set():
                 break
-            false_response = fetch(_replace_parameter(url, index, false_value), cancelled)
+            false_response = send(_replace_parameter(url, index, false_value))
             emit(f"{safe_name}: false-condition variation returned HTTP {false_response['status']}.",
                  16 + int(78 * ordinal / max(1, tested)))
         except Exception as exc:
@@ -391,15 +442,74 @@ def scan_sql_injection(
         signal, true_ratio, false_ratio = _boolean_signal(baseline, true_response, false_response)
         signal = bool(signal and baseline_stable)
         if signal:
+            verification_request_budget += 2
+            repeated_true = None
+            repeated_false = None
+            repeat_true_ratio = 0.0
+            repeat_false_ratio = 0.0
+            true_repeat_similarity = None
+            false_repeat_similarity = None
+            verification_state = "inconclusive"
+            try:
+                repeated_true = send(_replace_parameter(url, index, true_value))
+                if not cancelled.is_set():
+                    repeated_false = send(_replace_parameter(url, index, false_value))
+            except Exception as exc:
+                observations.append(
+                    f"{safe_name}: boolean indicator repeat check could not be completed "
+                    f"({type(exc).__name__}); the candidate remains inconclusive."
+                )
+            if repeated_true is not None and repeated_false is not None:
+                repeat_signal, repeat_true_ratio, repeat_false_ratio = _boolean_signal(
+                    baseline, repeated_true, repeated_false
+                )
+                true_consistency = _response_comparison(true_response, repeated_true)
+                false_consistency = _response_comparison(false_response, repeated_false)
+                true_repeat_similarity = true_consistency["similarity"]
+                false_repeat_similarity = false_consistency["similarity"]
+                corroborated = (
+                    baseline_stable
+                    and repeat_signal
+                    and true_consistency["complete"]
+                    and false_consistency["complete"]
+                    and true_consistency["status_match"]
+                    and false_consistency["status_match"]
+                    and true_consistency["content_type_match"]
+                    and false_consistency["content_type_match"]
+                    and true_repeat_similarity >= BASELINE_STABILITY_THRESHOLD
+                    and false_repeat_similarity >= BASELINE_STABILITY_THRESHOLD
+                )
+                if corroborated:
+                    verification_state = "verified_indicator"
+                else:
+                    observations.append(
+                        f"{safe_name}: the boolean response differential did not reproduce consistently; "
+                        "the candidate remains inconclusive."
+                    )
             findings.append({
                 "parameter": safe_name,
                 "type": "Boolean response differential",
                 "severity": "Medium",
-                "confidence": "Medium",
+                "confidence": "Medium" if verification_state == "verified_indicator" else "Low",
                 "evidence": (
-                    f"True-condition response similarity to baseline: {true_ratio:.0%}; "
-                    f"false-condition similarity: {false_ratio:.0%}."
+                    f"Initial true/false similarities were {true_ratio:.0%}/{false_ratio:.0%}; "
+                    f"repeat similarities were {repeat_true_ratio:.0%}/{repeat_false_ratio:.0%}. "
+                    + (
+                        "The response pattern reproduced; this remains an indicator, not proof of exploitability."
+                        if verification_state == "verified_indicator" else
+                        "The repeat did not corroborate the first pair; manual verification is required."
+                    )
                 ),
+                "verification": {
+                    "state": verification_state,
+                    "samples": 2 + int(repeated_true is not None) + int(repeated_false is not None),
+                    "corroborating_pairs": 2 if repeated_true is not None and repeated_false is not None else 1,
+                    "baseline_stable": baseline_stable,
+                    "repeat_true_similarity": repeat_true_ratio if repeated_true is not None and repeated_false is not None else None,
+                    "repeat_false_similarity": repeat_false_ratio if repeated_true is not None and repeated_false is not None else None,
+                    "true_repeat_similarity": true_repeat_similarity,
+                    "false_repeat_similarity": false_repeat_similarity,
+                },
             })
         elif not baseline_stable:
             observations.append(
@@ -424,7 +534,8 @@ def scan_sql_injection(
         "method": "GET",
         "status": state,
         "parameters_tested": completed,
-        "requests_planned_max": (2 if tested else 1) + 3 * tested,
+        "requests_planned_max": (2 if tested else 1) + 3 * tested + verification_request_budget,
+        "requests_sent": request_count,
         "baseline": {
             "samples": len(baseline_responses),
             "stable": baseline_stable if tested else None,
@@ -445,8 +556,10 @@ def scan_sql_injection(
             "This bounded check tests only supplied URL query parameters or explicitly selected same-origin GET-form fields. "
             "It inventories form metadata separately and does not submit POST forms, use cookies or authentication, "
             "bypass access controls, or extract database data. If no parameters are selected, it sends only a baseline GET request. "
-            "No indicators does not prove the endpoint is secure; verify findings manually in an authorized "
-            "test environment and review application/database logs."
+            "Potential indicators are repeated once using the same bounded GET variations; a repeatable indicator is not "
+            "proof of exploitability. Inconclusive repeats are shown with low confidence. No indicators does not prove "
+            "the endpoint is secure; verify findings manually in an authorized test environment and review "
+            "application/database logs."
         ),
     }
     return json.dumps(result, ensure_ascii=False, indent=2)
