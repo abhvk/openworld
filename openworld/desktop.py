@@ -119,7 +119,7 @@ class _CloseNotifier:
 class MainWindow(QMainWindow):
     closeRequested = Signal()
 
-    def __init__(self):
+    def __init__(self, tor_active=False):
         super().__init__()
         self.setWindowTitle("OpenWorld")
         self.resize(1450, 920)
@@ -149,7 +149,6 @@ class MainWindow(QMainWindow):
         self.shell_page.setWebChannel(self.channel)
 
         tor_settings = load_settings()
-        tor_active = proxy_listener_available(tor_settings)
         self.browser = NativeBrowserWidget(
             self.api, tor_settings=tor_settings, tor_active=tor_active, parent=self
         )
@@ -194,13 +193,14 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.bridge.close()
+        self.browser.shutdown()
         try:
             self.api.shutdown()
         finally:
             super().closeEvent(event)
 
 
-def run_desktop():
+def run_desktop(tor_active=False):
     if not INDEX_FILE.is_file():
         raise FileNotFoundError(
             "OpenWorld cannot start: index.html must be beside main.py. "
@@ -209,6 +209,6 @@ def run_desktop():
     app = QApplication(sys.argv)
     app.setApplicationName("OpenWorld")
     app.setOrganizationName("OpenWorld")
-    window = MainWindow()
+    window = MainWindow(tor_active=tor_active)
     window.show()
     return app.exec()
