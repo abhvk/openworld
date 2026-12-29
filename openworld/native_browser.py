@@ -911,32 +911,18 @@ class NativeBrowserWidget(QWidget):
         self.stop_link_search(quiet=True)
         self._link_search_token += 1
         token = self._link_search_token
-        source_host = (urlsplit(view.url().toString()).hostname or "").lower()
+        ordered_links = filter_sort_browser_links(
+            self.current_page_links,
+            view.url().toString(),
+            self.settings,
+        )
         candidates = []
-        seen = set()
-        for item in self.current_page_links:
-            raw = str(item.get("url") or "").strip()
-            if raw in seen or not self._valid_http_url(raw):
+        for item in ordered_links:
+            raw = str(item.get("url") or "")
+            host = urlsplit(raw).hostname or ""
+            if is_onion_host(host) and not self._tor_proxy_ready():
                 continue
-            parts = urlsplit(raw)
-            if parts.username or parts.password:
-                continue
-            if self.settings.get("same_host_only", True) and (parts.hostname or "").lower() != source_host:
-                continue
-            if is_onion_host(parts.hostname or "") and not self._tor_proxy_ready():
-                continue
-            seen.add(raw)
             candidates.append(raw)
-
-        candidates = [
-            str(item.get("url") or "")
-            for item in filter_sort_browser_links(
-                [{"url": value} for value in candidates],
-                view.url().toString(),
-                {**self.settings, "same_host_only": False},
-            )
-            if not (is_onion_host(urlsplit(str(item.get("url") or "")).hostname or "") and not self._tor_proxy_ready())
-        ]
         limit = max(1, min(500, int(self.settings.get("max_link_pages", 100))))
         self._link_search_queue = candidates[:limit]
         self._link_search_total = len(self._link_search_queue)
