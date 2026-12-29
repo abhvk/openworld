@@ -26,3 +26,15 @@ def test_qt_webengine_tab_and_download_api_types_are_available():
 
     assert QWebEngineNewWindowRequest.DestinationType.InNewBackgroundTab is not None
     assert QWebEngineDownloadRequest.DownloadState.DownloadCompleted is not None
+
+
+def test_playwright_sql_inspector_uses_a_separate_profile():
+    from openworld.config import DATA_DIR
+    from openworld.services.browser import PlaywrightBrowser
+
+    browser = PlaywrightBrowser()
+    try:
+        assert browser._profile_dir == DATA_DIR / "sqli-playwright-profile"
+        assert browser._profile_dir != DATA_DIR / "browser-profile"
+    finally:
+        browser.shutdown()
