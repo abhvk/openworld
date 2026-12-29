@@ -34,3 +34,7 @@ aside > * { flex-shrink: 0; }
 #map text { fill: #e8edf2; font-size: 11px; }
 #map g { cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
+
+/* Small inline control used by Email Intelligence; existing workstation styling is unchanged. */
+.checkline { display: flex; align-items: center; gap: 8px; margin: 10px 0; color: #aeb8c3; }
+.checkline input { width: auto; flex: none; }

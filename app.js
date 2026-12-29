@@ -84,7 +84,8 @@ const icons = {
   pulse: "M3 12h4l3-7 4 14 3-7h4",
   route: "M6 19h9a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h9",
   wifi: "M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0M12 20h.01",
-  refresh: "M20 11a8 8 0 1 0-2 6M20 4v7h-7"
+  refresh: "M20 11a8 8 0 1 0-2 6M20 4v7h-7",
+  mail: "M3 5h18v14H3zM3 6l9 7 9-7"
 };
 document.querySelectorAll("[data-icon]").forEach(b => b.insertAdjacentHTML("afterbegin",
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[b.dataset.icon] + '"/></svg>'));
@@ -95,6 +96,7 @@ function show(view) {
   if (view === "needs") loadNeeds();
   if (view === "cases") loadCase();
   if (view === "wifi") scanWifi();
+  if (view === "email") loadHoleheStatus();
   if (view === "update") checkVersion();
 }
 document.querySelectorAll(".nav").forEach(n => n.onclick = () => show(n.dataset.view));
@@ -152,3 +154,136 @@ async function scanWifi() {
   }
 }
 $("scan").onclick = scanWifi;
+
+
+let activeHoleheJob = null;
+
+async function loadHoleheStatus() {
+  $("holehe-plugin-status").textContent = "Checking Holehe plugin...";
+  try {
+    const state = await window.pywebview.api.holehe_status();
+    if (state.installed) {
+      $("holehe-plugin-status").textContent = "Installed · v" + state.version + " · isolated plugin environment";
+      $("holehe-run").disabled = false;
+      $("holehe-install").hidden = true;
+    } else {
+      $("holehe-plugin-status").textContent = "Holehe is not installed. Install it into OpenWorld's isolated plugin environment to enable checks.";
+      if (state.error) $("holehe-plugin-status").textContent += " " + state.error;
+      $("holehe-run").disabled = true;
+      $("holehe-install").hidden = false;
+    }
+  } catch (e) {
+    $("holehe-plugin-status").textContent = "Could not inspect the plugin: " + e.message;
+    $("holehe-run").disabled = true;
+    $("holehe-install").hidden = false;
+  }
+}
+
+async function waitForHoleheJob(job, label) {
+  activeHoleheJob = job.id;
+  $("holehe-cancel").hidden = false;
+  $("holehe-cancel").disabled = false;
+  try {
+    while (true) {
+      const current = await window.pywebview.api.job_status(job.id);
+      if (!current) throw new Error("The background job could not be found.");
+      $("holehe-job-status").textContent =
+        label + " · " + current.status.toUpperCase() + " · " + current.progress + "%";
+      if (current.status === "completed") return current.output || "";
+      if (current.status === "failed") throw new Error(current.error || "The job failed.");
+      if (current.status === "cancelled") throw new Error("The job was cancelled.");
+      if (current.status === "cancelling") $("holehe-cancel").disabled = true;
+      await wait(650);
+    }
+  } finally {
+    activeHoleheJob = null;
+    $("holehe-cancel").hidden = true;
+    $("holehe-cancel").disabled = false;
+  }
+}
+
+function renderHoleheResults(raw) {
+  let data;
+  try { data = JSON.parse(raw); }
+  catch { throw new Error("The plugin returned results that could not be parsed."); }
+  const rows = Array.isArray(data.results) ? data.results : [];
+  const matches = rows.filter(r => r.exists && !r.error && !r.rate_limit).length;
+  const limited = rows.filter(r => r.rate_limit).length;
+  const errors = rows.filter(r => r.error).length;
+  $("holehe-summary").textContent =
+    rows.length + " services checked · " + matches + " possible account signals · " +
+    limited + " rate-limited · " + errors + " errors";
+  $("holehe-limitations").textContent =
+    (data.mode ? "Mode: " + data.mode + ". " : "") +
+    (data.limitations || "Results can be incomplete and must not be treated as proof of identity or ownership.");
+  $("holehe-results").replaceChildren(...rows.map(r => {
+    const tr = document.createElement("tr");
+    const service = document.createElement("td");
+    const domain = document.createElement("td");
+    const result = document.createElement("td");
+    service.textContent = String(r.name || "Unknown").replaceAll("_", " ");
+    domain.textContent = r.domain || "";
+    if (r.rate_limit) {
+      result.textContent = "Rate limited";
+      result.className = "missing";
+    } else if (r.error) {
+      result.textContent = "Could not check";
+      result.className = "missing";
+    } else if (r.exists) {
+      result.textContent = "Possible account";
+      result.className = "ok";
+    } else {
+      result.textContent = "No signal";
+    }
+    tr.append(service, domain, result);
+    return tr;
+  }));
+}
+
+$("holehe-refresh").onclick = loadHoleheStatus;
+$("holehe-install").onclick = async () => {
+  $("holehe-install").disabled = true;
+  $("holehe-job-status").textContent = "Starting isolated plugin installation...";
+  try {
+    const job = await window.pywebview.api.install_holehe();
+    const output = await waitForHoleheJob(job, "Installing Holehe");
+    $("holehe-job-status").textContent = output || "Installation completed.";
+    await loadHoleheStatus();
+  } catch (e) {
+    $("holehe-job-status").textContent = "Installation failed: " + e.message;
+  } finally {
+    $("holehe-install").disabled = false;
+  }
+};
+$("holehe-run").onclick = async () => {
+  const email = $("holehe-email").value.trim();
+  if (!email) return $("holehe-email").focus();
+  if (!$("holehe-authorized").checked) {
+    $("holehe-job-status").textContent = "Confirm ownership or explicit authorization before running a check.";
+    return;
+  }
+  $("holehe-run").disabled = true;
+  $("holehe-job-status").textContent = "Submitting one email address to the background queue...";
+  try {
+    const job = await window.pywebview.api.submit_holehe(
+      email, true, Number($("case").value) || 0
+    );
+    const output = await waitForHoleheJob(job, "Checking " + email);
+    renderHoleheResults(output);
+    $("holehe-job-status").textContent = "Check completed. The result has been saved to the selected case, if one was active.";
+  } catch (e) {
+    $("holehe-job-status").textContent = "Check failed: " + e.message;
+  } finally {
+    await loadHoleheStatus();
+  }
+};
+$("holehe-cancel").onclick = async () => {
+  if (!activeHoleheJob) return;
+  $("holehe-cancel").disabled = true;
+  try {
+    await window.pywebview.api.cancel_job(activeHoleheJob);
+    $("holehe-job-status").textContent = "Cancellation requested...";
+  } catch (e) {
+    $("holehe-job-status").textContent = "Could not cancel: " + e.message;
+  }
+};

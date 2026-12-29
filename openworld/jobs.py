@@ -18,8 +18,16 @@ class JobManager:
         self.browser_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ow-browser")
         self.cpu_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ow-cpu")
         initialize()
+        now = self._now()
         with connection() as db:
-            db.execute("UPDATE jobs SET status='queued', progress=0, error='', updated_at=? WHERE status IN ('running','cancelling')", (self._now(),))
+            # Email account-presence checks contact third-party services. Never
+            # replay an interrupted check automatically after an app restart.
+            db.execute(
+                "UPDATE jobs SET status='cancelled', progress=0, error=?, updated_at=? "
+                "WHERE tool='holehe' AND status IN ('queued','running','cancelling')",
+                ("Interrupted by application restart; not automatically rerun.", now),
+            )
+            db.execute("UPDATE jobs SET status='queued', progress=0, error='', updated_at=? WHERE status IN ('running','cancelling')", (now,))
             queued = db.execute("SELECT id FROM jobs WHERE status='queued' ORDER BY created_at LIMIT ?", (self.MAX_OUTSTANDING,)).fetchall()
         for row in queued:
             if self.slots.acquire(blocking=False):
