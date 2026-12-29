@@ -572,7 +572,7 @@ def _backfill_entity_observations(db) -> None:
     """Associate legacy evidence with entities already extracted before this table existed."""
     pending = db.execute(
         """
-        SELECT e.id,e.case_id,e.source_tool,e.target,e.content_encoding,e.content,
+        SELECT e.id,e.case_id,e.source_tool,e.target,e.collected_at,e.content_encoding,e.content,
                e.sha256,e.byte_length
         FROM evidence e
         WHERE NOT EXISTS (
@@ -609,7 +609,7 @@ def _backfill_entity_observations(db) -> None:
                     """,
                     (
                         int(evidence["case_id"]), int(entity["id"]), int(evidence["id"]),
-                        str(evidence["collected_at"]) if "collected_at" in evidence.keys() else now_text(),
+                        str(evidence["collected_at"]),
                         str(evidence["source_tool"]),
                     ),
                 )
