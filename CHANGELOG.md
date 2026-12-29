@@ -16,10 +16,3 @@
 - Added investigation cases, saved findings, a relationship map and HTML report export.
 - Added passive Certificate Transparency subdomain lookup and email DNS record checks.
 
-## Unreleased — Optional Holehe Email Intelligence
-
-- Added Holehe as an optional external plugin with its own per-user virtual environment; the base OpenWorld Python environment is unchanged.
-- Added an Email Intelligence view with plugin status, installation, single-address checks, authorization acknowledgement, progress and cancellation.
-- Runs the upstream Python API in an isolated child process, avoiding Holehe CLI self-update behavior.
-- Saves completed checks to the selected investigation case and presents possible account signals, rate limits and service errors separately.
-- Excludes Holehe password-recovery modules where supported and limits per-run service concurrency.

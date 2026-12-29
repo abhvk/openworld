@@ -34,13 +34,3 @@ aside > * { flex-shrink: 0; }
 #map text { fill: #e8edf2; font-size: 11px; }
 #map g { cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
-
-/* Small inline control used by Email Intelligence; existing workstation styling is unchanged. */
-.checkline { display: flex; align-items: center; gap: 8px; margin: 10px 0; color: #aeb8c3; }
-.checkline input { width: auto; flex: none; }
-
-/* Live process output for optional plugin installation. */
-.terminal-shell { margin-top: 12px; border: 1px solid #26303b; background: #080d12; }
-.terminal-title { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 11px; border-bottom: 1px solid #26303b; color: #35d0ba; font: 11px "Cascadia Code", Consolas, monospace; letter-spacing: .04em; }
-#holehe-terminal-state { color: #8b9aa7; }
-.terminal { min-height: 170px; max-height: 300px; overflow: auto; margin: 0; padding: 11px; background: transparent; color: #b8c8cf; font: 12px/1.55 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -14,12 +14,6 @@ from cases import Cases
 from openworld.jobs import JobManager
 from openworld.services.intelligence import ip_rdap
 from openworld.services.validation import clean_target
-from openworld.plugins.holehe import (
-    install as install_holehe_tool,
-    run_check as run_holehe_check,
-    status as holehe_plugin_status,
-    validate_email,
-)
 
 DATA = Path(__file__).resolve().parent.parent
 REPO = "abhvk/openworld"
@@ -36,18 +30,13 @@ class Api(Cases):
     def shutdown(self):
         self.jobs.close()
 
-    def _run_job(self, tool, target, case_id, cancelled, report=None):
+    def _run_job(self, tool, target, case_id, cancelled):
         if cancelled.is_set():
             return ""
-        if tool == "holehe_install":
-            result = install_holehe_tool(cancelled, report=report)
-        elif tool == "holehe":
-            result = run_holehe_check(target, cancelled)
-        else:
-            result = self.command(tool, target) if tool in COMMANDS else getattr(self, tool)(target)
+        result = self.command(tool, target) if tool in COMMANDS else getattr(self, tool)(target)
         if cancelled.is_set():
             return ""
-        if case_id and tool != "holehe_install":
+        if case_id:
             self.save(case_id, tool, target, result)
         return result
 
@@ -74,31 +63,6 @@ class Api(Cases):
 
     def cancel_job(self, job_id):
         return self.jobs.cancel(str(job_id))
-
-    def holehe_status(self):
-        return holehe_plugin_status()
-
-    def install_holehe(self):
-        state = holehe_plugin_status()
-        if state["installed"]:
-            raise ValueError(f"Holehe {state['version']} is already installed.")
-        active = [job for job in self.jobs.list(100)
-                  if job["tool"] == "holehe_install" and job["status"] in ("queued", "running", "cancelling")]
-        if active:
-            raise RuntimeError("A Holehe installation is already in progress.")
-        return self.jobs.submit("holehe_install", "Holehe", 0)
-
-    def submit_holehe(self, email, authorized=False, case_id=0):
-        if authorized is not True:
-            raise ValueError("Confirm that you own this address or have explicit authorization to investigate it.")
-        target = validate_email(email)
-        if not holehe_plugin_status()["installed"]:
-            raise RuntimeError("Holehe is not installed. Install the plugin before running a check.")
-        active = [job for job in self.jobs.list(100)
-                  if job["tool"] == "holehe" and job["status"] in ("queued", "running", "cancelling")]
-        if active:
-            raise RuntimeError("A Holehe check is already running. Wait for it to finish before starting another.")
-        return self.jobs.submit("holehe", target, int(case_id or 0))
 
     def dns(self, target):
         found = socket.getaddrinfo(clean(target), None)
@@ -163,13 +127,6 @@ class Api(Cases):
             ("Microsoft Edge", "Page inspection browser", edge, "winget install Microsoft.Edge"),
             ("FFmpeg", "Optional media tooling", shutil.which("ffmpeg"), "winget install Gyan.FFmpeg"),
         ]
-        plugin = holehe_plugin_status()
-        rows.append((
-            "Holehe (optional plugin)",
-            "Email account-presence intelligence",
-            f"Installed · {plugin['version']}" if plugin["installed"] else None,
-            "" if plugin["installed"] else "Open Email Intelligence and install Holehe",
-        ))
         rows += [(n, "Windows network utility", shutil.which(n), "") for n in ("ping", "nslookup", "tracert")]
         return [{"name": n, "use": u, "found": f, "fix": x} for n, u, f, x in rows]
 
