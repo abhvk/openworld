@@ -61,6 +61,7 @@ def save_settings(settings, path=None):
 
 
 def proxy_listener_available(settings, timeout=0.8):
+    """Verify a local SOCKS5 no-auth handshake (not Tor bootstrap status)."""
     try:
         clean = validate_settings(
             settings.get("enabled", False),
@@ -69,8 +70,11 @@ def proxy_listener_available(settings, timeout=0.8):
         )
         if not clean["enabled"]:
             return False
-        with socket.create_connection((clean["host"], clean["port"]), timeout=timeout):
-            return True
+        with socket.create_connection((clean["host"], clean["port"]), timeout=timeout) as connection:
+            connection.settimeout(timeout)
+            connection.sendall(b"\\x05\\x01\\x00")
+            response = connection.recv(2)
+            return response == b"\\x05\\x00"
     except (OSError, ValueError, TypeError):
         return False
 
