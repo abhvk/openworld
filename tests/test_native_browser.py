@@ -9,3 +9,20 @@ def test_native_browser_and_desktop_bridge_imports_without_starting_gui():
     assert "case" in BRIDGE_API_METHODS
     assert "browser_interact" not in BRIDGE_API_METHODS
     assert "browser_click" not in BRIDGE_API_METHODS
+
+
+def test_qt_socks5_proxy_keeps_remote_hostname_lookup_enabled():
+    from PySide6.QtNetwork import QNetworkProxy
+
+    proxy = QNetworkProxy(QNetworkProxy.Socks5Proxy, "127.0.0.1", 9050)
+    assert proxy.capabilities() & QNetworkProxy.HostNameLookupCapability
+
+
+def test_qt_webengine_tab_and_download_api_types_are_available():
+    from PySide6.QtWebEngineCore import (
+        QWebEngineDownloadRequest,
+        QWebEngineNewWindowRequest,
+    )
+
+    assert QWebEngineNewWindowRequest.DestinationType.InNewBackgroundTab is not None
+    assert QWebEngineDownloadRequest.DownloadState.DownloadCompleted is not None
