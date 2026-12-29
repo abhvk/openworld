@@ -97,6 +97,7 @@ def observed_request_metadata(
     content_type: str = "",
     body: str = "",
     scope_url: str = "",
+    header_names: list | None = None,
 ) -> dict | None:
     """Return a same-origin request descriptor containing names, never values."""
     try:
@@ -116,6 +117,10 @@ def observed_request_metadata(
         "endpoint": endpoint,
         "query_parameters": query_names,
         "body_parameters": body_names,
+        "header_parameters": list(dict.fromkeys(
+            str(name).strip()[:120] for name in (header_names or [])
+            if isinstance(name, str) and name.lower().startswith("x-")
+        ))[:MAX_NAMES_PER_ENDPOINT],
         "sensitive_count": sensitive_query_count + sensitive_body_count,
     }
 
@@ -125,6 +130,7 @@ def build_parameter_inventory(
     links: list | None = None,
     forms: list | None = None,
     observed_requests: list | None = None,
+    cookie_names: list | None = None,
 ) -> list[dict]:
     """Build a bounded, deduplicated inventory from DOM and observed same-origin requests."""
     try:
@@ -182,6 +188,12 @@ def build_parameter_inventory(
                 if field not in item["eligible_fields"]
             )
 
+    # Cookie names are metadata only; cookie values are never inspected or retained.
+    safe_cookie_names = [str(name).strip()[:120] for name in (cookie_names or []) if str(name).strip()]
+    if safe_cookie_names:
+        add("Cookie", "COOKIE", page, safe_cookie_names,
+            sum(1 for name in safe_cookie_names if SENSITIVE_NAME.search(name)))
+
     # Current page URL query parameters.
     page_names, page_sensitive = _names_from_url(page)
     if page_names:
@@ -233,6 +245,9 @@ def build_parameter_inventory(
             continue
         endpoint = request.get("endpoint") or ""
         names = list(request.get("query_parameters") or []) + list(request.get("body_parameters") or [])
+        if request.get("header_parameters"):
+            add("Observed header", "HEADER", endpoint, request["header_parameters"],
+                sum(1 for name in request["header_parameters"] if SENSITIVE_NAME.search(str(name))))
         if names:
             add(
                 "Observed request",
