@@ -483,7 +483,7 @@ def _validate_review_status(status: str) -> str:
 
 def _review_note(note: str) -> str:
     value = str(note or "").strip()
-    if len(value) > 1200 or any(ord(char) < 32 and char not in "\\n\\t" for char in value):
+    if len(value) > 1200 or any(ord(char) < 32 and char not in (chr(10), chr(9)) for char in value):
         raise ValueError("Review notes must be at most 1,200 characters.")
     return value
 
