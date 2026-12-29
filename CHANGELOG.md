@@ -11,6 +11,10 @@
 - Added the table-first Entity Intelligence workspace, searchable entity and relationship filters, entity evidence drill-down and focused one-hop relationship graph with zoom controls.
 - Added URL hand-offs among Lookup, the embedded Chromium Browser and the SQLi workspace, including page-level and saved-case actions.
 - Added Browser toolbar actions to send the current page to Lookup or SQLi.
+- Added historical snapshot comparisons for DNS addresses, subdomains, HTTP headers, crawled pages and TLS certificate metadata.
+- Added a case-scoped change timeline with filters, evidence-linked side-by-side snapshot inspection and conservative "not observed" semantics.
+- Added a verified TLS certificate lookup for leaf fingerprint, identity, validity, SANs and negotiated connection metadata.
+- Added migration for stable evidence target grouping keys so prior saved snapshots can participate in comparisons.
 
 ## 0.5.0 — Full URL lookup, depth-limited crawl and case watchwords
 
