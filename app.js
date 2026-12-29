@@ -164,7 +164,22 @@ const icons = {
 document.querySelectorAll("[data-icon]").forEach(b => b.insertAdjacentHTML("afterbegin",
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[b.dataset.icon] + '"/></svg>'));
 
+let currentAppView = "lookup";
+let browserReturnView = "lookup";
+
 function show(view, focusId = "") {
+  if (view === "browser") {
+    if (currentAppView !== "browser") browserReturnView = currentAppView;
+    document.querySelectorAll(".nav").forEach(n =>
+      n.classList.toggle("active", n.dataset.view === "browser" && !n.dataset.focus));
+    window.pywebview.api.open_browser_workspace().catch(error => {
+      const note = $("casenote");
+      if (note) note.textContent = "Could not open native browser: " + error.message;
+    });
+    return;
+  }
+
+  currentAppView = view;
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== view);
   document.querySelectorAll(".nav").forEach(n =>
     n.classList.toggle("active", n.dataset.view === view && (n.dataset.focus || "") === focusId));
@@ -183,11 +198,10 @@ function show(view, focusId = "") {
   if (view === "processes" && typeof window.startProcessMonitor === "function") {
     window.startProcessMonitor();
   }
-  if (view === "browser" && typeof window.refreshBrowserCasePanel === "function") {
-    window.refreshBrowserCasePanel();
-  }
   if (view === "update") checkVersion();
 }
+
+window.returnFromNativeBrowser = () => show(browserReturnView || "lookup");
 document.querySelectorAll(".nav").forEach(n => n.onclick = () => show(n.dataset.view, n.dataset.focus || ""));
 
 async function loadNeeds() {
