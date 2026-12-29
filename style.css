@@ -508,3 +508,26 @@ button:disabled { opacity: .5; cursor: default; }
 @media (max-width:760px) {
   .intel-review-grid { grid-template-columns:1fr; }
 }
+
+.intel-relationship-review {
+  display:grid;
+  grid-template-columns:minmax(180px,1.3fr) minmax(130px,.7fr) minmax(220px,1.5fr) auto;
+  align-items:end;
+  gap:8px;
+  margin:10px 0;
+  padding:10px;
+  border:1px solid #2b3642;
+  background:#0d131a;
+}
+.intel-relationship-review label {
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  color:#a8b4c1;
+  font-size:11px;
+}
+.intel-relationship-review textarea { width:100%; resize:vertical; }
+@media (max-width:900px) {
+  .intel-relationship-review { grid-template-columns:1fr 1fr; }
+  .intel-relationship-review label:nth-child(3) { grid-column:1 / -1; }
+}
