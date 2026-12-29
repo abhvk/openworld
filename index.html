@@ -11,6 +11,7 @@
   <h1>OpenWorld</h1>
   <button class="nav active" data-view="lookup" data-icon="search">Lookup</button>
   <button class="nav" data-view="cases" data-icon="box">Case map</button>
+  <button class="nav" data-view="cases" data-focus="pinnedword" data-icon="pin">Pinned words</button>
   <button class="nav" data-view="wifi" data-icon="wifi">Networks</button>
   <button class="nav" data-view="sqli" data-icon="shield">SQLi Tester</button>
   <button class="nav" data-view="needs" data-icon="box">Requirements</button>
@@ -47,7 +48,7 @@
   <div id="cases" class="view" hidden>
     <header><h2>Case map</h2><button id="export" data-icon="download">Export report</button></header>
     <p id="casenote"></p>
-    <section class="case-watchwords">
+    <section id="case-watchwords" class="case-watchwords">
       <strong>Pinned words / phrases</strong>
       <p>Pin case-specific words or phrases. OpenWorld checks them against the HTML and extracted text from every crawled page, including pages collected earlier.</p>
       <div class="tools">
