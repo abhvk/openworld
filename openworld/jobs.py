@@ -126,7 +126,12 @@ class JobManager:
                 self._set(job_id, status="cancelled", message="Cancelled before execution")
                 return
             self._set(job_id, status="running", progress=1, message="Worker started")
-            result = self.runner(row["tool"], row["target"], row["case_id"], cancelled)
+            if row["tool"] == "holehe_install":
+                def report(message, progress=None):
+                    self._set(job_id, progress=progress, message=str(message)[:1600])
+                result = self.runner(row["tool"], row["target"], row["case_id"], cancelled, report)
+            else:
+                result = self.runner(row["tool"], row["target"], row["case_id"], cancelled)
             if cancelled.is_set():
                 self._set(job_id, status="cancelled", message="Cancellation acknowledged")
             else:
@@ -144,7 +149,15 @@ class JobManager:
     def get(self, job_id):
         with connection() as db:
             row = db.execute("SELECT id,tool,target,case_id,status,progress,output,error,created_at,updated_at FROM jobs WHERE id=?", (job_id,)).fetchone()
-        return dict(row) if row else None
+            if not row:
+                return None
+            events = db.execute(
+                "SELECT id,status,message,created_at FROM job_events WHERE job_id=? ORDER BY id DESC LIMIT 400",
+                (job_id,),
+            ).fetchall()
+        result = dict(row)
+        result["events"] = [dict(event) for event in reversed(events)]
+        return result
 
     def list(self, limit=50):
         with connection() as db:

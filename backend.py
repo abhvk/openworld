@@ -36,11 +36,11 @@ class Api(Cases):
     def shutdown(self):
         self.jobs.close()
 
-    def _run_job(self, tool, target, case_id, cancelled):
+    def _run_job(self, tool, target, case_id, cancelled, report=None):
         if cancelled.is_set():
             return ""
         if tool == "holehe_install":
-            result = install_holehe_tool(cancelled)
+            result = install_holehe_tool(cancelled, report=report)
         elif tool == "holehe":
             result = run_holehe_check(target, cancelled)
         else:

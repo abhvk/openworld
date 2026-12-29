@@ -157,6 +157,26 @@ $("scan").onclick = scanWifi;
 
 
 let activeHoleheJob = null;
+let lastHoleheEventId = 0;
+
+function resetHoleheTerminal(message) {
+  lastHoleheEventId = 0;
+  $("holehe-terminal").textContent = "";
+  $("holehe-terminal-state").textContent = "STARTING";
+  appendHoleheTerminal(message || "Starting task...");
+}
+
+function appendHoleheTerminal(message, timestamp) {
+  const terminal = $("holehe-terminal");
+  if (!terminal) return;
+  const stamp = timestamp ? new Date(timestamp).toLocaleTimeString() : new Date().toLocaleTimeString();
+  const clean = String(message ?? "")
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ");
+  const lines = (terminal.textContent + (terminal.textContent ? "\n" : "") + "[" + stamp + "] " + clean).split("\n");
+  terminal.textContent = lines.slice(-400).join("\n");
+  terminal.scrollTop = terminal.scrollHeight;
+}
 
 async function loadHoleheStatus() {
   $("holehe-plugin-status").textContent = "Checking Holehe plugin...";
@@ -189,9 +209,25 @@ async function waitForHoleheJob(job, label) {
       if (!current) throw new Error("The background job could not be found.");
       $("holehe-job-status").textContent =
         label + " · " + current.status.toUpperCase() + " · " + current.progress + "%";
-      if (current.status === "completed") return current.output || "";
-      if (current.status === "failed") throw new Error(current.error || "The job failed.");
-      if (current.status === "cancelled") throw new Error("The job was cancelled.");
+      for (const event of (current.events || [])) {
+        if (Number(event.id) > lastHoleheEventId) {
+          appendHoleheTerminal(event.message || event.status, event.created_at);
+          lastHoleheEventId = Number(event.id);
+        }
+      }
+      $("holehe-terminal-state").textContent = current.status.toUpperCase();
+      if (current.status === "completed") {
+        appendHoleheTerminal("Task completed.");
+        return current.output || "";
+      }
+      if (current.status === "failed") {
+        appendHoleheTerminal("ERROR: " + (current.error || "The job failed."));
+        throw new Error(current.error || "The job failed.");
+      }
+      if (current.status === "cancelled") {
+        appendHoleheTerminal("Task cancelled.");
+        throw new Error("The job was cancelled.");
+      }
       if (current.status === "cancelling") $("holehe-cancel").disabled = true;
       await wait(650);
     }
@@ -243,6 +279,7 @@ function renderHoleheResults(raw) {
 $("holehe-refresh").onclick = loadHoleheStatus;
 $("holehe-install").onclick = async () => {
   $("holehe-install").disabled = true;
+  resetHoleheTerminal("Starting isolated Holehe installation in the existing plugin environment...");
   $("holehe-job-status").textContent = "Starting isolated plugin installation...";
   try {
     const job = await window.pywebview.api.install_holehe();
@@ -258,6 +295,7 @@ $("holehe-install").onclick = async () => {
 $("holehe-run").onclick = async () => {
   const email = $("holehe-email").value.trim();
   if (!email) return $("holehe-email").focus();
+  resetHoleheTerminal("Starting authorized email account-presence check...");
   if (!$("holehe-authorized").checked) {
     $("holehe-job-status").textContent = "Confirm ownership or explicit authorization before running a check.";
     return;

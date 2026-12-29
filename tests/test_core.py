@@ -67,3 +67,30 @@ def test_background_queue_does_not_schedule_jobs_twice(tmp_path, monkeypatch):
         assert len(set(seen)) == 35
     finally:
         manager.close()
+
+def test_holehe_install_job_streams_log_events(tmp_path, monkeypatch):
+    import openworld.db as db_module
+    monkeypatch.setattr(db_module, "DATABASE_PATH", tmp_path / "jobs.sqlite3")
+
+    def runner(tool, target, case_id, cancelled, report=None):
+        assert tool == "holehe_install"
+        report("Preparing isolated environment", 8)
+        report("pip: Downloading package", 15)
+        report("Installation verified", 100)
+        return "installed"
+
+    manager = JobManager(runner)
+    try:
+        job = manager.submit("holehe_install", "Holehe")
+        deadline = time.monotonic() + 5
+        current = manager.get(job["id"])
+        while time.monotonic() < deadline and current["status"] not in ("completed", "failed", "cancelled"):
+            time.sleep(0.02)
+            current = manager.get(job["id"])
+        assert current["status"] == "completed"
+        messages = [event["message"] for event in current["events"]]
+        assert "Preparing isolated environment" in messages
+        assert "pip: Downloading package" in messages
+        assert current["progress"] == 100
+    finally:
+        manager.close()
