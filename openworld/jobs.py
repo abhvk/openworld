@@ -13,6 +13,7 @@ class JobManager:
         self.slots = BoundedSemaphore(self.MAX_OUTSTANDING)
         self.events = {}
         self.futures = {}
+        self.scheduled = set()
         self.io_pool = ThreadPoolExecutor(max_workers=12, thread_name_prefix="ow-io")
         self.browser_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ow-browser")
         self.cpu_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ow-cpu")
@@ -44,18 +45,29 @@ class JobManager:
             self.slots.release()
             raise
 
-    def _dispatch(self, job_id):
+    def _dispatch(self, job_id, reserved=False):
+        if not reserved:
+            with self.lock:
+                self.scheduled.add(job_id)
         with connection() as db:
             row = db.execute("SELECT tool FROM jobs WHERE id=?", (job_id,)).fetchone()
         if not row:
+            with self.lock:
+                self.scheduled.discard(job_id)
             self.slots.release()
             return
         pool = self.browser_pool if row["tool"] == "page" else self.io_pool
         event, gate = self.events.setdefault(job_id, Event()), Event()
-        future = pool.submit(self._execute_after_gate, job_id, event, gate)
-        with self.lock:
-            self.futures[job_id] = future
-        gate.set()
+        try:
+            future = pool.submit(self._execute_after_gate, job_id, event, gate)
+            with self.lock:
+                self.futures[job_id] = future
+            gate.set()
+        except Exception:
+            with self.lock:
+                self.scheduled.discard(job_id)
+            self.slots.release()
+            raise
 
     def _execute_after_gate(self, job_id, cancelled, gate):
         gate.wait()
@@ -83,9 +95,16 @@ class JobManager:
         if not self.slots.acquire(blocking=False):
             return
         with connection() as db:
-            row = db.execute("SELECT id FROM jobs WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
-        if row:
-            self._dispatch(row["id"])
+            queued = db.execute("SELECT id FROM jobs WHERE status='queued' ORDER BY created_at LIMIT ?", (self.MAX_OUTSTANDING,)).fetchall()
+        next_id = None
+        with self.lock:
+            for row in queued:
+                if row["id"] not in self.scheduled:
+                    next_id = row["id"]
+                    self.scheduled.add(next_id)
+                    break
+        if next_id:
+            self._dispatch(next_id, reserved=True)
         else:
             self.slots.release()
 
@@ -110,6 +129,7 @@ class JobManager:
             with self.lock:
                 self.events.pop(job_id, None)
                 self.futures.pop(job_id, None)
+                self.scheduled.discard(job_id)
             self.slots.release()
             self._dispatch_next()
 
@@ -137,6 +157,7 @@ class JobManager:
             with self.lock:
                 self.events.pop(job_id, None)
                 self.futures.pop(job_id, None)
+                self.scheduled.discard(job_id)
             self.slots.release()
             self._dispatch_next()
         else:

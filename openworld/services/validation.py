@@ -6,7 +6,9 @@ _LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 def clean_target(value: str) -> str:
     if not isinstance(value, str):
         raise ValueError("Enter a domain name or IP address.")
-    value = value.strip().rstrip(".")
+    value = value.strip()
+    if value.endswith("."):
+        value = value[:-1]
     if not value or len(value) > 253 or any(ch.isspace() for ch in value):
         raise ValueError("Enter a valid domain name or IP address.")
     try:

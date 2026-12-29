@@ -1,6 +1,10 @@
+import time
+from threading import Lock
+
 import pytest
 
 from backend import parse_wifi
+from openworld.jobs import JobManager
 from openworld.services.validation import clean_target
 
 @pytest.mark.parametrize(("raw", "expected"), [
@@ -15,7 +19,7 @@ def test_clean_target_accepts_hosts(raw, expected):
 
 @pytest.mark.parametrize("raw", [
     "", "https://example.com", "example.com/path", "example.com:443",
-    "-invalid.example", "two..dots.example", "host name.example",
+    "-invalid.example", "two..dots.example", "host name.example", "example.com..",
 ])
 def test_clean_target_rejects_urls_and_invalid_hosts(raw):
     with pytest.raises(ValueError):
@@ -37,3 +41,29 @@ def test_wifi_parser_reads_access_point_fields():
         "bssid": "AA:BB:CC:DD:EE:FF", "signal": 86,
         "channel": "36", "band": "5 GHz",
     }
+
+def test_background_queue_does_not_schedule_jobs_twice(tmp_path, monkeypatch):
+    import openworld.db as db_module
+    monkeypatch.setattr(db_module, "DATABASE_PATH", tmp_path / "jobs.sqlite3")
+    seen, lock = [], Lock()
+
+    def runner(tool, target, case_id, cancelled):
+        with lock:
+            seen.append(target)
+        time.sleep(0.015)
+        return target
+
+    manager = JobManager(runner)
+    try:
+        ids = [manager.submit("dns", f"host{i}.example")["id"] for i in range(35)]
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            states = [manager.get(job_id)["status"] for job_id in ids]
+            if all(state in ("completed", "failed", "cancelled") for state in states):
+                break
+            time.sleep(0.03)
+        assert all(manager.get(job_id)["status"] == "completed" for job_id in ids)
+        assert len(seen) == 35
+        assert len(set(seen)) == 35
+    finally:
+        manager.close()
