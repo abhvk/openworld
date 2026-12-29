@@ -276,3 +276,111 @@ button:disabled { opacity: .5; cursor: default; }
 .browser-diagnostic-details { margin: 7px 0; padding: 7px 9px; border: 1px solid #2d3846; background: #121820; }
 .browser-diagnostic-details summary { cursor: pointer; color: #9eabb8; font-size: 11px; }
 #browser-diagnostic-log { max-height: 180px; overflow: auto; color: #9eabb8; font: 10px/1.5 "Cascadia Code", Consolas, monospace; }
+
+
+/* Case evidence vault and entity intelligence */
+.case-intel-section {
+  margin: 12px 0;
+  padding: 12px;
+  background: #121820;
+  border: 1px solid #2d3846;
+}
+.case-intel-section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+}
+.case-intel-section h3 {
+  margin: 0;
+  color: #35d0ba;
+  font-size: 14px;
+}
+.case-intel-section h4 {
+  margin: 14px 0 7px;
+  color: #cbd5df;
+  font-size: 12px;
+}
+.case-intel-meta {
+  color: #9eabb8;
+  font: 11px "Cascadia Code", Consolas, monospace;
+}
+.case-intel-note {
+  color: #9eabb8;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.case-intel-section > input {
+  max-width: 520px;
+  margin: 5px 0 9px;
+}
+.case-intel-table {
+  min-width: 880px;
+  margin: 0;
+}
+.case-intel-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #1a222c;
+}
+.case-intel-table td {
+  font-size: 11px;
+}
+.case-intel-table .mono {
+  font: 10px "Cascadia Code", Consolas, monospace;
+  white-space: nowrap;
+}
+.case-intel-table .ok {
+  color: #35d0ba;
+  font-weight: 600;
+}
+.evidence-detail {
+  margin-top: 10px;
+  padding: 9px;
+  background: #0d131a;
+  border: 1px solid #344150;
+}
+.evidence-detail summary {
+  cursor: pointer;
+  color: #35d0ba;
+  font-size: 12px;
+}
+.evidence-detail pre {
+  max-height: 520px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.case-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.case-activity-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 8px;
+  background: #1a222c;
+  border-left: 2px solid #45635f;
+}
+.case-activity-row strong {
+  min-width: 0;
+  color: #cbd5df;
+  font-size: 11px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.case-activity-row span {
+  flex: 0 0 auto;
+  color: #8291a0;
+  font: 10px "Cascadia Code", Consolas, monospace;
+}
+@media (max-width: 760px) {
+  .case-activity-row { flex-direction: column; gap: 4px; }
+}
