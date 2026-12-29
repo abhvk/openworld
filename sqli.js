@@ -288,7 +288,7 @@ $("sqli-run").onclick = async () => {
   }
   if (!sqliAnalysis || !(() => {
     try {
-      const a = new URL(normalizeBrowserUrl(url));
+      const a = new URL(normalizeSqliUrl(url));
       const b = new URL(sqliAnalysis.url);
       return a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
     } catch { return false; }
