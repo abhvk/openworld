@@ -117,6 +117,7 @@ def now_text() -> str:
 
 def ensure_schema(db) -> None:
     db.executescript(SCHEMA)
+    _backfill_entity_observations(db)
 
 
 def log_event(db, case_id: int, event_type: str, message: str, metadata=None) -> None:
@@ -565,6 +566,53 @@ def entity_detail(db, case_id: int, entity_id: int) -> dict:
         "evidence": evidence,
         "relationships": [dict(row) for row in relation_rows],
     }
+
+
+def _backfill_entity_observations(db) -> None:
+    """Associate legacy evidence with entities already extracted before this table existed."""
+    pending = db.execute(
+        """
+        SELECT e.id,e.case_id,e.source_tool,e.target,e.content_encoding,e.content,
+               e.sha256,e.byte_length
+        FROM evidence e
+        WHERE NOT EXISTS (
+            SELECT 1 FROM entity_observations eo
+            WHERE eo.case_id=e.case_id AND eo.evidence_id=e.id
+        )
+        ORDER BY e.id
+        """
+    ).fetchall()
+    for evidence in pending:
+        if not _verified(evidence):
+            continue
+        try:
+            payload = bytes(evidence["content"])
+            raw = gzip.decompress(payload) if evidence["content_encoding"] == "gzip" else payload
+            searchable = raw.decode("utf-8", errors="replace").casefold()
+        except (OSError, EOFError, TypeError, ValueError):
+            continue
+        target = str(evidence["target"] or "").casefold()
+        entities = db.execute(
+            "SELECT id,value,normalized_value FROM entities WHERE case_id=?",
+            (int(evidence["case_id"]),),
+        ).fetchall()
+        for entity in entities:
+            value = str(entity["normalized_value"] or entity["value"] or "").casefold()
+            if not value:
+                continue
+            if value in target or value in searchable:
+                db.execute(
+                    """
+                    INSERT OR IGNORE INTO entity_observations(
+                        case_id,entity_id,evidence_id,observed_at,source_tool
+                    ) VALUES(?,?,?,?,?)
+                    """,
+                    (
+                        int(evidence["case_id"]), int(entity["id"]), int(evidence["id"]),
+                        str(evidence["collected_at"]) if "collected_at" in evidence.keys() else now_text(),
+                        str(evidence["source_tool"]),
+                    ),
+                )
 
 
 def evidence_detail(db, case_id: int, evidence_id: int) -> dict:
