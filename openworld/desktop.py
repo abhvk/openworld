@@ -11,7 +11,7 @@ import sys
 from openworld.daemon_executor import DaemonExecutor
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QTimer, Signal, Slot, QUrl
+from PySide6.QtCore import Qt, QObject, QTimer, Signal, Slot, QUrl
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
