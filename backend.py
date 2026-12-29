@@ -5,6 +5,7 @@ import re
 import shutil
 import socket
 import subprocess
+import time
 import threading
 import urllib.request
 import webbrowser
@@ -126,8 +127,10 @@ class Api(Cases):
         elif tool == "page":
             terms = self.pinned_terms(case_id) if case_id else []
             result = crawl_site(target, cancelled, report=report, pinned_terms=terms)
+        elif tool in COMMANDS:
+            result = self.command(tool, target, cancelled=cancelled)
         else:
-            result = self.command(tool, target) if tool in COMMANDS else getattr(self, tool)(target)
+            result = getattr(self, tool)(target)
         if cancelled.is_set():
             return ""
         if case_id:
@@ -238,15 +241,43 @@ class Api(Cases):
         with urllib.request.urlopen(request, timeout=25) as response:
             return f"status: {response.status}\nfinal URL: {response.url}\n{response.headers}"
 
-    def command(self, name, target):
+    def command(self, name, target, cancelled=None):
         if name not in COMMANDS:
             raise ValueError("Unsupported system command.")
-        done = subprocess.run(
-            COMMANDS[name] + [clean(target)], capture_output=True, encoding="oem",
-            errors="replace", timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        command = COMMANDS[name] + [clean(target)]
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="oem",
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        output = (done.stdout or "") + (done.stderr or "")
-        return output.strip() or f"Command completed with exit code {done.returncode} and no output."
+        deadline = time.monotonic() + 90
+        output = ""
+        while True:
+            try:
+                output, _ = process.communicate(timeout=0.25)
+                break
+            except subprocess.TimeoutExpired:
+                if cancelled is not None and cancelled.is_set():
+                    process.terminate()
+                    try:
+                        output, _ = process.communicate(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        output, _ = process.communicate()
+                    break
+                if time.monotonic() >= deadline:
+                    process.kill()
+                    process.communicate()
+                    raise TimeoutError("The system command exceeded its 90-second limit.")
+        if cancelled is not None and cancelled.is_set():
+            return ""
+        return (output or "").strip() or (
+            f"Command completed with exit code {process.returncode} and no output."
+        )
 
     def requirements(self):
         def library(name):
