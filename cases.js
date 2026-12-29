@@ -765,8 +765,10 @@ function renderIntelTables() {
         action.append(intelActionButton("Confirm", () => saveRelationshipVerification(item.id, "confirmed", item.verification_note || "")));
         action.append(intelActionButton("Dispute", () => saveRelationshipVerification(item.id, "disputed", item.verification_note || "")));
         action.append(intelActionButton("Remove", () => setRelationshipActive(item.id, false)));
-      } else {
+      } else if (!item.source_merged_into_id && !item.target_merged_into_id) {
         action.append(intelActionButton("Restore", () => setRelationshipActive(item.id, true)));
+      } else {
+        action.append(document.createTextNode("Merged alias"));
       }
       row.append(action);
       $("intel-relationship-rows").append(row);
@@ -925,8 +927,10 @@ async function inspectIntelEntity(entityId) {
           action.append(intelActionButton("Confirm", () => saveRelationshipVerification(item.id, "confirmed", item.verification_note || "")));
           action.append(intelActionButton("Dispute", () => saveRelationshipVerification(item.id, "disputed", item.verification_note || "")));
           action.append(intelActionButton("Remove", () => setRelationshipActive(item.id, false)));
-        } else {
+        } else if (!item.source_merged_into_id && !item.target_merged_into_id) {
           action.append(intelActionButton("Restore", () => setRelationshipActive(item.id, true)));
+        } else {
+          action.append(document.createTextNode("Merged alias"));
         }
         row.append(action);
         $("intel-detail-relationships").append(row);
