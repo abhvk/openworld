@@ -286,6 +286,9 @@ class NativeBrowserWidget(QWidget):
         self.forward_button = QToolButton(); self.forward_button.setText("→"); self.forward_button.setToolTip("Forward")
         self.reload_button = QToolButton(); self.reload_button.setText("↻"); self.reload_button.setToolTip("Reload")
         self.home_button = QToolButton(); self.home_button.setText("⌂"); self.home_button.setToolTip("Home")
+        self.zoom_out_button = QToolButton(); self.zoom_out_button.setText("−"); self.zoom_out_button.setToolTip("Zoom out")
+        self.zoom_reset_button = QToolButton(); self.zoom_reset_button.setText("100%"); self.zoom_reset_button.setToolTip("Reset zoom")
+        self.zoom_in_button = QToolButton(); self.zoom_in_button.setText("+"); self.zoom_in_button.setToolTip("Zoom in")
         for widget in (self.back_button, self.forward_button, self.reload_button, self.home_button):
             toolbar.addWidget(widget)
         self.address = QLineEdit()
@@ -293,6 +296,8 @@ class NativeBrowserWidget(QWidget):
         self.address.setClearButtonEnabled(True)
         toolbar.addWidget(self.address, 1)
         self.go_button = QPushButton("Go")
+        for widget in (self.zoom_out_button, self.zoom_reset_button, self.zoom_in_button):
+            toolbar.addWidget(widget)
         self.bookmark_button = QToolButton(); self.bookmark_button.setText("☆"); self.bookmark_button.setToolTip("Bookmark this page")
         self.bookmarks_button = QToolButton(); self.bookmarks_button.setText("Bookmarks")
         self.history_button = QToolButton(); self.history_button.setText("History")
@@ -346,6 +351,9 @@ class NativeBrowserWidget(QWidget):
         self.forward_button.clicked.connect(lambda: self._current_view() and self._current_view().forward())
         self.reload_button.clicked.connect(lambda: self._current_view() and self._current_view().reload())
         self.home_button.clicked.connect(lambda: self.open_url("https://duckduckgo.com"))
+        self.zoom_out_button.clicked.connect(lambda: self._change_zoom(-0.1))
+        self.zoom_in_button.clicked.connect(lambda: self._change_zoom(0.1))
+        self.zoom_reset_button.clicked.connect(self._reset_zoom)
         self.go_button.clicked.connect(self.navigate_address)
         self.address.returnPressed.connect(self.navigate_address)
         self.bookmark_button.clicked.connect(self.add_bookmark)
@@ -361,6 +369,7 @@ class NativeBrowserWidget(QWidget):
         QShortcut(QKeySequence("Ctrl+T"), self, activated=lambda: self.add_tab("https://duckduckgo.com", True))
         QShortcut(QKeySequence("Ctrl+W"), self, activated=lambda: self.close_tab(self.tabs.currentIndex()))
         QShortcut(QKeySequence("Ctrl+R"), self, activated=lambda: self._current_view() and self._current_view().reload())
+        QShortcut(QKeySequence("Ctrl+0"), self, activated=self._reset_zoom)
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self.show_find)
         QShortcut(QKeySequence("Ctrl+Tab"), self, activated=self.next_tab)
         QShortcut(QKeySequence("Ctrl+Shift+Tab"), self, activated=self.previous_tab)
@@ -454,7 +463,10 @@ class NativeBrowserWidget(QWidget):
         if not value:
             return
         if not re.match(r"^[a-z][a-z0-9+.-]*://", value, re.I):
-            if " " in value or "." not in value:
+            host_candidate = value.split("/", 1)[0].split(":", 1)[0].lower()
+            if host_candidate.endswith(".onion"):
+                value = "http://" + value
+            elif " " in value or "." not in value:
                 value = "https://duckduckgo.com/?q=" + quote(value)
             else:
                 value = "https://" + value
@@ -481,6 +493,18 @@ class NativeBrowserWidget(QWidget):
 
     def focus_address(self):
         self.address.setFocus(); self.address.selectAll()
+
+    def _change_zoom(self, delta):
+        view = self._current_view()
+        if view:
+            view.setZoomFactor(max(0.5, min(3.0, view.zoomFactor() + float(delta))))
+            self.zoom_reset_button.setText(f"{round(view.zoomFactor() * 100)}%")
+
+    def _reset_zoom(self):
+        view = self._current_view()
+        if view:
+            view.setZoomFactor(1.0)
+            self.zoom_reset_button.setText("100%")
 
     def _current_tab_changed(self, index):
         view = self._current_view()
@@ -724,12 +748,13 @@ class NativeBrowserWidget(QWidget):
         self.status.setText("Downloading " + destination.name)
 
     def _download_state(self, record, state, name):
-        if state == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
+        state_name = (getattr(state, "name", "") or str(state)).lower()
+        if "completed" in state_name:
             record["label"] = name + " · complete"
             self.status.setText("Download completed: " + name)
-        elif state == QWebEngineDownloadRequest.DownloadState.DownloadCancelled:
+        elif "cancel" in state_name:
             record["label"] = name + " · cancelled"
-        elif state == QWebEngineDownloadRequest.DownloadState.DownloadInterrupted:
+        elif "interrupt" in state_name or "fail" in state_name:
             record["label"] = name + " · failed"
             self.status.setText("Download failed: " + name)
 
@@ -747,7 +772,7 @@ class NativeBrowserWidget(QWidget):
             "Restart OpenWorld for the proxy configuration to take effect. "
             "Start your Tor client before restarting. This configures the native browser only."
         )
-        self._update_tor_status()
+        self.tor_status.setText("Tor: settings saved · restart OpenWorld to apply")
 
     def _update_tor_status(self):
         enabled = bool(self.tor_settings.get("enabled"))
@@ -755,7 +780,7 @@ class NativeBrowserWidget(QWidget):
             self.tor_status.setText("Tor: Off")
         elif self.tor_active:
             self.tor_status.setText(
-                f"Tor SOCKS: {self.tor_settings.get('host')}:{self.tor_settings.get('port')} (active this session)"
+                f"SOCKS5 listener: {self.tor_settings.get('host')}:{self.tor_settings.get('port')} reachable"
             )
         else:
             self.tor_status.setText("Tor: configured · local SOCKS port unavailable")
