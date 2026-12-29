@@ -1,5 +1,9 @@
-import os
-import webview
+"""Compatibility entrypoint for older OpenWorld shortcuts.
 
-webview.create_window("OpenWorld", os.path.abspath("index.html"), width=1200, height=800)
-webview.start(private_mode=False, http_server=True, http_port=23948)
+The desktop shell is hosted by PySide6/Qt WebEngine, not pywebview.
+"""
+from main import _TOR_ACTIVE, run_desktop
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_desktop(tor_active=_TOR_ACTIVE))
