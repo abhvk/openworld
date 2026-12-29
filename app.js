@@ -213,8 +213,9 @@ function renderHoleheResults(raw) {
   $("holehe-summary").textContent =
     rows.length + " services checked · " + matches + " possible account signals · " +
     limited + " rate-limited · " + errors + " errors";
-  $("holehe-limitations").textContent = data.limitations ||
-    "Results can be incomplete and must not be treated as proof of identity or ownership.";
+  $("holehe-limitations").textContent =
+    (data.mode ? "Mode: " + data.mode + ". " : "") +
+    (data.limitations || "Results can be incomplete and must not be treated as proof of identity or ownership.");
   $("holehe-results").replaceChildren(...rows.map(r => {
     const tr = document.createElement("tr");
     const service = document.createElement("td");

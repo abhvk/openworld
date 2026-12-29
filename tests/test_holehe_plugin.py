@@ -21,6 +21,8 @@ def test_holehe_accepts_one_email(value):
     "a@@example.com",
     "a@example",
     "a..b@example.com",
+    ".leading@example.com",
+    "trailing.@example.com",
     "a@example..com",
     "a b@example.com",
 ])

@@ -12,7 +12,10 @@ import trio
 
 
 def valid_email(value: str) -> bool:
-    return bool(re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+", value))
+    if not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+", value):
+        return False
+    local, _ = value.rsplit("@", 1)
+    return len(local) <= 64 and ".." not in value and not local.startswith(".") and not local.endswith(".")
 
 
 async def collect(email: str) -> dict:

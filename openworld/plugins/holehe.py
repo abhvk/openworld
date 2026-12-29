@@ -26,7 +26,8 @@ def validate_email(value: str) -> str:
     if len(email) > 254 or not EMAIL_PATTERN.fullmatch(email):
         raise ValueError("Enter one valid email address.")
     local, domain = email.rsplit("@", 1)
-    if len(local) > 64 or len(domain) > 253 or ".." in email:
+    if (len(local) > 64 or len(domain) > 253 or ".." in email
+            or local.startswith(".") or local.endswith(".")):
         raise ValueError("Enter one valid email address.")
     return email
 
