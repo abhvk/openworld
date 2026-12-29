@@ -46,6 +46,48 @@ BROWSER_SETTINGS_DEFAULTS = {
 }
 
 
+
+
+def filter_sort_browser_links(links, source_url, settings):
+    """Deduplicate and apply the user's current host filter and URL sort mode."""
+    try:
+        source_host = (urlsplit(str(source_url or "")).hostname or "").lower()
+    except ValueError:
+        source_host = ""
+    candidates = []
+    seen = set()
+    for item in links or []:
+        raw = str(item.get("url") if isinstance(item, dict) else item or "").strip()
+        if not raw or raw in seen:
+            continue
+        try:
+            parts = urlsplit(raw)
+        except ValueError:
+            continue
+        if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:
+            continue
+        if parts.username or parts.password:
+            continue
+        if settings.get("same_host_only", True) and (parts.hostname or "").lower() != source_host:
+            continue
+        seen.add(raw)
+        candidates.append(item if isinstance(item, dict) else {"url": raw, "display": raw})
+
+    sort_mode = settings.get("link_sort", "Page order")
+    if sort_mode == "URL A–Z":
+        candidates.sort(key=lambda item: str(item.get("url") or "").casefold())
+    elif sort_mode == "Host A–Z":
+        candidates.sort(key=lambda item: (
+            (urlsplit(str(item.get("url") or "")).hostname or "").casefold(),
+            str(item.get("url") or "").casefold(),
+        ))
+    elif sort_mode == "Shortest URL":
+        candidates.sort(key=lambda item: (
+            len(str(item.get("url") or "")),
+            str(item.get("url") or "").casefold(),
+        ))
+    return candidates
+
 def resolve_browser_input(raw, search_engine="DuckDuckGo"):
     """Resolve an address-bar value to a web URL or selected search-engine URL."""
     value = str(raw or "").strip()
@@ -816,15 +858,26 @@ class NativeBrowserWidget(QWidget):
             for column, value in enumerate(values):
                 self.dom_table.setItem(row, column, QTableWidgetItem(value))
         self.current_page_links = list(data.get("links") or [])
-        self.page_links_list.clear()
-        for link in self.current_page_links[:500]:
-            item = QListWidgetItem(str(link.get("display") or link.get("url") or ""))
-            item.setData(Qt.ItemDataRole.UserRole, link.get("url") or "")
-            self.page_links_list.addItem(item)
+        self._render_page_links()
         if self.pinned_terms:
             source.page().runJavaScript(
                 f"({HIGHLIGHT_SCRIPT})({json.dumps(self.pinned_terms, ensure_ascii=False)})"
             )
+
+    def _render_page_links(self):
+        view = self._current_view()
+        source_url = view.url().toString() if view else ""
+        links = filter_sort_browser_links(
+            self.current_page_links,
+            source_url,
+            self.settings,
+        )
+        self.page_links_list.clear()
+        for link in links[:500]:
+            url = str(link.get("url") or "")
+            item = QListWidgetItem(str(link.get("display") or self._display_url(url)))
+            item.setData(Qt.ItemDataRole.UserRole, url)
+            self.page_links_list.addItem(item)
 
     def _search_engine_changed(self, engine):
         if engine not in SEARCH_ENGINES:
@@ -838,6 +891,7 @@ class NativeBrowserWidget(QWidget):
             return
         self.settings.update(dialog.values())
         self._save_state()
+        self._render_page_links()
         self.link_search_status.setText(
             "Settings saved · "
             + ("parallel page loads enabled" if self.settings["parallel_link_search"] else "sequential page loads")
@@ -874,14 +928,15 @@ class NativeBrowserWidget(QWidget):
             seen.add(raw)
             candidates.append(raw)
 
-        sort_mode = self.settings.get("link_sort", "Page order")
-        if sort_mode == "URL A–Z":
-            candidates.sort(key=str.casefold)
-        elif sort_mode == "Host A–Z":
-            candidates.sort(key=lambda value: ((urlsplit(value).hostname or "").casefold(), value.casefold()))
-        elif sort_mode == "Shortest URL":
-            candidates.sort(key=lambda value: (len(value), value.casefold()))
-
+        candidates = [
+            str(item.get("url") or "")
+            for item in filter_sort_browser_links(
+                [{"url": value} for value in candidates],
+                view.url().toString(),
+                {**self.settings, "same_host_only": False},
+            )
+            if not (is_onion_host(urlsplit(str(item.get("url") or "")).hostname or "") and not self._tor_proxy_ready())
+        ]
         limit = max(1, min(500, int(self.settings.get("max_link_pages", 100))))
         self._link_search_queue = candidates[:limit]
         self._link_search_total = len(self._link_search_queue)
