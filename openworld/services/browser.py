@@ -19,6 +19,7 @@ from openworld.daemon_executor import DaemonExecutor
 
 MAX_INSPECTED_FIELDS = 200
 MAX_SCAN_FIELDS = 5
+MAX_BROWSER_INTERACTION_ACTIONS = 40
 SENSITIVE_NAME = re.compile(
     r"(?:csrf|xsrf|nonce|token|session|password|passwd|secret|authorization|(?:^|[_-])auth(?:$|[_-])|api.?key|cookie|captcha|signature)",
     re.I,
@@ -300,7 +301,7 @@ class PlaywrightBrowser:
     def snapshot(self):
         return self._call("_snapshot_internal")
 
-    def _snapshot_internal(self):
+    def _snapshot_internal(self, refresh_analysis=True):
         self._ensure()
         if not self._page.url or self._page.url == "about:blank":
             return {
@@ -316,7 +317,10 @@ class PlaywrightBrowser:
                 "request_failures": self._request_failures[-10:],
                 "console_errors": self._console_errors[-8:],
             }
-        analysis = self._inspect_internal()
+        if refresh_analysis or self._last_analysis is None:
+            analysis = self._inspect_internal()
+        else:
+            analysis = self._last_analysis
         shot = self._page.screenshot(type="jpeg", quality=68, animations="disabled")
         body = ""
         try:
@@ -538,6 +542,92 @@ class PlaywrightBrowser:
         self._page.reload(wait_until="domcontentloaded", timeout=30000)
         self._page.wait_for_timeout(120)
         return self._snapshot_internal()
+
+    def interact(self, actions):
+        """Apply a short batch of page inputs and capture one updated preview."""
+        if not isinstance(actions, (list, tuple)):
+            raise ValueError("Browser input must be a list of actions.")
+        return self._call(
+            "_interact_internal",
+            list(actions)[:MAX_BROWSER_INTERACTION_ACTIONS],
+            timeout=70,
+        )
+
+    def _interact_internal(self, actions):
+        self._ensure()
+        start_url = self._page.url
+        viewport = self._page.viewport_size or self.VIEWPORT
+        viewport_width = max(1.0, float(viewport.get("width") or self.VIEWPORT["width"]))
+        viewport_height = max(1.0, float(viewport.get("height") or self.VIEWPORT["height"]))
+        errors = []
+        applied = 0
+        refresh_analysis = False
+
+        allowed_keys = {
+            "Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown",
+            "ArrowLeft", "ArrowRight", "Delete", "Home", "End", "PageUp",
+            "PageDown", "Space",
+        }
+
+        for action in actions[:MAX_BROWSER_INTERACTION_ACTIONS]:
+            if not isinstance(action, dict):
+                errors.append("Ignored an invalid browser input.")
+                continue
+            kind = str(action.get("type") or "").lower()
+            try:
+                if kind == "click":
+                    image_width = max(1.0, float(action.get("width") or viewport_width))
+                    image_height = max(1.0, float(action.get("height") or viewport_height))
+                    x = float(action.get("x", 0))
+                    y = float(action.get("y", 0))
+                    px = max(0.0, min(viewport_width - 1, x * viewport_width / image_width))
+                    py = max(0.0, min(viewport_height - 1, y * viewport_height / image_height))
+                    self._page.mouse.click(px, py)
+                    refresh_analysis = True
+                elif kind == "scroll":
+                    dx = max(-2400.0, min(2400.0, float(action.get("delta_x") or 0)))
+                    dy = max(-2400.0, min(2400.0, float(action.get("delta_y") or 0)))
+                    self._page.mouse.wheel(dx, dy)
+                elif kind == "press":
+                    key = str(action.get("key") or "")
+                    if key not in allowed_keys:
+                        raise ValueError("Unsupported browser key.")
+                    self._page.keyboard.press(key)
+                elif kind == "type":
+                    value = str(action.get("text") or "")[:1000]
+                    if value:
+                        self._page.keyboard.insert_text(value)
+                else:
+                    raise ValueError("Unsupported browser input action.")
+                applied += 1
+            except Exception as error:
+                errors.append(kind[:24] + ": " + str(error)[:180])
+                break
+
+        if applied:
+            try:
+                self._page.wait_for_timeout(110 if refresh_analysis else 65)
+            except Exception:
+                pass
+
+        try:
+            snapshot = self._snapshot_internal(refresh_analysis=refresh_analysis)
+        except Exception as error:
+            try:
+                snapshot = self._snapshot_internal(refresh_analysis=False)
+                errors.append("Page inspection refresh: " + str(error)[:180])
+            except Exception as fallback_error:
+                raise RuntimeError(
+                    "Input was sent, but the page preview could not be refreshed: "
+                    + str(fallback_error)[:220]
+                ) from error
+
+        snapshot["interaction_errors"] = errors
+        snapshot["actions_applied"] = applied
+        snapshot["page_navigated"] = bool(
+            start_url and snapshot.get("url") and start_url != snapshot["url"]
+        )
+        return snapshot
 
     def click(self, x, y, width, height):
         return self._call("_click_internal", x, y, width, height)
