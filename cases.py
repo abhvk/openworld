@@ -152,8 +152,22 @@ class Cases:
                     pages_by_url[item["url"]] = item
 
         pages = sorted(pages_by_url.values(), key=lambda item: (int(item.get("depth") or 0), item.get("url", "")))
+        findings = []
+        for tool, target, output, found in rows:
+            item = dict(zip(("tool", "target", "output", "found"), (tool, target, output, found)))
+            if tool == "page":
+                try:
+                    crawl = json.loads(output)
+                    item["pages_crawled"] = int(crawl.get("pages_crawled", 0))
+                    item["max_depth"] = int(crawl.get("max_depth", 3))
+                    item["output"] = f"{item['pages_crawled']} page(s) collected through depth {item['max_depth']}."
+                except (TypeError, ValueError, AttributeError):
+                    item["pages_crawled"] = 0
+                    item["max_depth"] = 3
+                    item["output"] = "URL crawl result could not be parsed."
+            findings.append(item)
         return {
-            "findings": [dict(zip(("tool", "target", "output", "found"), row)) for row in rows],
+            "findings": findings,
             "links": sorted(links)[:500],
             "pinned_terms": terms,
             "pages": pages,
@@ -172,14 +186,11 @@ class Cases:
                     (", ".join(html.escape(term) for term in terms) if terms else "None") + "</p>")
         for item in data["findings"]:
             if item["tool"] == "page":
-                try:
-                    crawl = json.loads(item["output"])
-                    count = int(crawl.get("pages_crawled", 0))
-                except (TypeError, ValueError, AttributeError):
-                    count = 0
+                count = int(item.get("pages_crawled", 0))
+                depth = int(item.get("max_depth", 3))
                 body.append(
                     f"<h2>URL crawl: {html.escape(item['target'])}</h2>"
-                    f"<p>{count} page(s) collected · {html.escape(item['found'])}</p>"
+                    f"<p>{count} page(s) collected through depth {depth} · {html.escape(item['found'])}</p>"
                 )
             else:
                 body.append(

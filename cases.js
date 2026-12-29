@@ -200,10 +200,8 @@ async function loadCase() {
     title.textContent = `${f.tool}: ${f.target} (${f.found})`;
     box.append(title);
     if (f.tool === "page") {
-      let crawl = {};
-      try { crawl = JSON.parse(f.output || "{}"); } catch {}
       const note = document.createElement("p");
-      note.textContent = `${crawl.pages_crawled || 0} page(s) collected through depth ${crawl.max_depth ?? 3}. Open the Crawled URLs section below to inspect HTML and pinned-word matches.`;
+      note.textContent = f.output + " Open the Crawled URLs section below to inspect HTML and pinned-word matches.";
       box.append(note);
     } else {
       const out = document.createElement("pre");
