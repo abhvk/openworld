@@ -5,6 +5,7 @@ import re
 import shutil
 import socket
 import subprocess
+import threading
 import urllib.request
 from importlib import metadata
 from pathlib import Path
@@ -89,9 +90,29 @@ def read_local_revision(project_root, state_paths=()):
 def clean(target):
     return clean_target(target)
 
+def launcher_managed_install(data_root, project_root):
+    """Return true only when this app folder belongs to the Windows setup launcher."""
+    root = Path(data_root)
+    app_root = Path(project_root).resolve()
+    try:
+        state = json.loads((root / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return False
+
+    revision = str(state.get("sha", "")).strip().lower()
+    return (
+        state.get("repo") == REPO
+        and bool(re.fullmatch(r"[0-9a-f]{40}", revision))
+        and (root / "app").resolve() == app_root
+        and (app_root / "main.py").is_file()
+        and (app_root / "index.html").is_file()
+    )
+
+
 class Api(Cases):
     def __init__(self):
         self.jobs = JobManager(self._run_job)
+        self._window = None
 
     def shutdown(self):
         self.jobs.close()
@@ -224,10 +245,29 @@ class Api(Cases):
             "app_root": layout["root"],
             "entrypoints": layout["files"],
             "app_ready": layout["ready"],
+            "can_update": launcher_managed_install(DATA, project_root),
         }
 
-    def update(self):
-        raise RuntimeError("Automatic installation is not enabled yet. Download and review updates from the official GitHub repository.")
+    def request_update(self):
+        project_root = Path(__file__).resolve().parent
+        if not launcher_managed_install(DATA, project_root):
+            raise RuntimeError(
+                "One-click updates require an application installed by the OpenWorld Windows Setup."
+            )
+        if self._window is None:
+            raise RuntimeError("The desktop window is not available for restart.")
+
+        flag = DATA / "update.flag"
+        temporary = DATA / "update.flag.tmp"
+        DATA.mkdir(parents=True, exist_ok=True)
+        temporary.write_text("update requested from New version tab", encoding="utf-8")
+        temporary.replace(flag)
+
+        # Let the JS bridge return its response before closing the window.
+        closer = threading.Timer(0.45, self._window.destroy)
+        closer.daemon = True
+        closer.start()
+        return {"requested": True}
 
     def wifi(self):
         done = subprocess.run(
