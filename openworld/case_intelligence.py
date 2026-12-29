@@ -609,11 +609,14 @@ def create_manual_relationship(
     if source["merged_into_id"] or target["merged_into_id"]:
         raise ValueError("Use canonical, unmerged entities when creating a relationship.")
     evidence = db.execute(
-        "SELECT id FROM evidence WHERE case_id=? AND id=?",
+        """
+        SELECT id,content_encoding,content,sha256,byte_length
+        FROM evidence WHERE case_id=? AND id=?
+        """,
         (int(case_id), evidence_id),
     ).fetchone()
-    if not evidence:
-        raise ValueError("Choose evidence from the selected case.")
+    if not evidence or not _verified(evidence):
+        raise ValueError("Choose an intact, verified evidence snapshot from the selected case.")
     existing = db.execute(
         """
         SELECT id FROM relationships
