@@ -27,12 +27,6 @@ th, td { text-align: left; padding: 9px; border: 1px solid #26303b; overflow-wra
 code { user-select: all; }
 select { font: inherit; color: inherit; background: #1a222c; border: 1px solid #2d3846; padding: 8px; }
 aside > * { flex-shrink: 0; }
-#map { width: 100%; height: auto; flex: none; background: #121820; border: 1px solid #26303b; margin-bottom: 12px; }
-#map line { stroke: #2d3846; }
-#map rect { fill: #e8edf2; }
-#map rect.main { fill: #35d0ba; }
-#map text { fill: #e8edf2; font-size: 11px; }
-#map g { cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
 
 .url-breakdown { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; padding: 9px; background: #121820; border: 1px solid #26303b; }
@@ -49,11 +43,6 @@ button:disabled { opacity: .5; cursor: default; }
 .map-legend { display: flex; align-items: center; gap: 7px; color: #aeb8c3; font-size: 12px; margin: 8px 0; }
 .legend-node, .legend-match { width: 10px; height: 10px; display: inline-block; background: #35d0ba; }
 .legend-match { background: #f0b84d; margin-left: 10px; }
-#map rect.matched { fill: #f0b84d; stroke: #fff0c2; stroke-width: 1.5; }
-#map rect.main { fill: #35d0ba; }
-#map rect.main.matched { fill: #f0b84d; }
-#map g:hover text { fill: #35d0ba; }
-#map g text { font-size: 10px; }
 .url-page { margin-bottom: 8px; }
 .url-page summary { cursor: pointer; color: #d9e1e8; padding: 5px 0; }
 .url-page .page-meta { color: #8b9aa7; font-size: 12px; margin: 4px 0 8px; }
@@ -69,3 +58,39 @@ button:disabled { opacity: .5; cursor: default; }
 #sqli-log { min-height: 150px; max-height: 280px; overflow: auto; margin: 0; padding: 11px; color: #b8c8cf; background: transparent; font: 12px/1.55 "Cascadia Code", Consolas, monospace; }
 
 .lookup-note { color: #8b9aa7; font-size: 12px; margin: 7px 0 10px; }
+
+
+.map-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px 0 4px; }
+#map-summary { margin: 0; color: #aeb8c3; font-size: 12px; }
+.map-filters { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.map-search { display: flex; flex-direction: column; gap: 4px; color: #8b9aa7; font-size: 11px; }
+.map-search input { width: min(300px, 44vw); min-width: 170px; padding: 7px 9px; }
+.map-check { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; color: #c4cdd6; font-size: 12px; }
+.map-check input { width: auto; margin: 0; }
+#map-reset { padding: 7px 9px; font-size: 12px; min-height: 34px; }
+#map-viewport { width: 100%; max-height: 620px; min-height: 280px; overflow: auto; background: #0b1016; border: 1px solid #26303b; margin: 0 0 12px; }
+#map { display: block; width: auto; height: auto; max-width: none; margin: 0; border: 0; background: transparent; }
+#map .map-column { fill: #101720; stroke: #26303b; stroke-width: 1; }
+#map .map-column-title { fill: #8b9aa7; font: 11px "Segoe UI", sans-serif; letter-spacing: .08em; }
+#map .map-edge { fill: none; stroke: #465463; stroke-width: 1.4; opacity: .8; }
+#map .map-edge.matched-edge { stroke: #9c772d; opacity: 1; }
+#map .map-node { cursor: pointer; outline: none; }
+#map .map-node .node-card { fill: #18222c; stroke: #3a4857; stroke-width: 1; }
+#map .map-node.root .node-card { fill: #14332f; stroke: #35d0ba; stroke-width: 1.5; }
+#map .map-node.matched .node-card { fill: #352b18; stroke: #d6a642; stroke-width: 1.5; }
+#map .map-node:hover .node-card, #map .map-node:focus .node-card { stroke: #35d0ba; stroke-width: 2; }
+#map .map-node.matched:hover .node-card, #map .map-node.matched:focus .node-card { stroke: #f0c76a; }
+#map .node-title { fill: #e8edf2; font: 12px "Segoe UI", sans-serif; font-weight: 600; }
+#map .node-url { fill: #9aa8b6; font: 10px "Cascadia Code", Consolas, monospace; }
+#map .map-node.matched .node-url { fill: #e6c77e; }
+#map .map-empty { fill: #8b9aa7; font: 13px "Segoe UI", sans-serif; }
+#info { max-width: 900px; padding: 12px; background: #121820; border: 1px solid #26303b; color: #cbd5df; }
+#apply { margin-top: 10px; border-color: #35d0ba; color: #35d0ba; font-weight: 600; }
+#apply:hover:not(:disabled) { background: #15302c; }
+@media (max-width: 760px) {
+  .map-toolbar { align-items: stretch; }
+  .map-filters { align-items: stretch; width: 100%; }
+  .map-search { flex: 1 1 100%; }
+  .map-search input { width: 100%; }
+  .map-check { flex: 1 1 auto; }
+}

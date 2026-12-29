@@ -199,30 +199,65 @@ async function loadNeeds() {
 
 async function checkVersion() {
   $("apply").hidden = true;
+  $("apply").disabled = false;
   $("info").textContent = "Checking...";
   try {
     const v = await window.pywebview.api.version();
-    const status = !v.current
-      ? "The installed commit could not be identified. This copy will not be marked outdated, which prevents repeated false update alerts. Run OpenWorld from a Git clone or provide its build marker to enable exact comparison."
-      : v.update
-        ? "A newer version is available.\n\nWhat changed:\n" + v.notes + "\n\nAutomatic installation is disabled; review updates before installing."
-        : "You're up to date.";
+    const updateAvailable = Boolean(v.update);
+    const canInstall = Boolean(updateAvailable && v.can_update && v.app_ready);
+
+    let status;
+    if (!v.current) {
+      status = "The installed commit could not be identified. Exact update comparison is unavailable.";
+    } else if (updateAvailable && canInstall) {
+      status = "A newer version is available.\n\nWhat changed:\n" + v.notes +
+        "\n\nChoose Update now to close OpenWorld, install the latest version, and restart.";
+    } else if (updateAvailable && !v.app_ready) {
+      status = "A newer version is available, but the application folder is incomplete. Repair it with OpenWorld Setup first.";
+    } else if (updateAvailable && !v.can_update) {
+      status = "A newer version is available, but this copy was not started by the OpenWorld Windows installer. Install the latest Setup build to enable one-click updates.";
+    } else {
+      status = "You're up to date.";
+    }
+
     const files = v.entrypoints || {};
     const fileStatus = ["index.html", "main.py"].map(name =>
       name + ": " + (files[name] ? "found" : "MISSING")).join("\n");
     const layoutStatus = v.app_ready
       ? "Application files: OK"
-      : "Application files are incomplete. Open the repository root containing index.html and main.py."; 
+      : "Application files are incomplete. Open the repository root containing index.html and main.py.";
+
     $("info").textContent = "Installed: " + (v.current || "unknown") +
       "\nLatest: " + v.latest +
       "\nApp folder: " + (v.app_root || "unknown") +
       "\n" + fileStatus +
       "\n" + layoutStatus +
       "\n\n" + status;
+    $("apply").hidden = !canInstall;
   } catch (e) {
+    $("apply").hidden = true;
     $("info").textContent = "Couldn't check: " + e.message;
   }
 }
+
+$("apply").onclick = async () => {
+  if (!window.pywebview?.api?.request_update) {
+    $("info").textContent += "\n\nThe installed launcher does not support one-click updates. Install the latest OpenWorld Setup first.";
+    return;
+  }
+  if (!window.confirm("OpenWorld will close, install the latest version, and restart. Continue?")) return;
+
+  $("apply").disabled = true;
+  $("info").textContent += "\n\nRequesting update. OpenWorld will restart automatically.";
+  try {
+    const result = await window.pywebview.api.request_update();
+    if (!result || !result.requested) throw new Error("The launcher did not accept the update request.");
+  } catch (error) {
+    $("apply").disabled = false;
+    $("info").textContent += "\nUpdate could not start: " + error.message;
+  }
+};
+
 $("recheck").onclick = loadNeeds;
 $("check").onclick = checkVersion;
 $("apply").hidden = true;

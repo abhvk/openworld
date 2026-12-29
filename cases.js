@@ -13,73 +13,217 @@ function svgNode(tag, attrs) {
   return el;
 }
 
-function shortNodeLabel(value) {
+function shortNodeLabel(value, limit = 42) {
+  const text = String(value || "");
   try {
-    const url = new URL(value);
-    const label = url.host + url.pathname;
-    return label.length > 34 ? label.slice(0, 31) + "…" : label;
+    const url = new URL(text);
+    const label = url.host + url.pathname + url.search;
+    return label.length > limit ? label.slice(0, limit - 1) + "…" : label;
   } catch {
-    return value.length > 34 ? value.slice(0, 31) + "…" : value;
+    return text.length > limit ? text.slice(0, limit - 1) + "…" : text;
   }
 }
 
+let currentMapData = { links: [], pages: [] };
+
 function drawMap(links, pages = []) {
-  const pageByUrl = new Map(pages.map(page => [page.url, page]));
-  const nodes = [...new Set([...links.flat(), ...pages.map(page => page.url)])];
-  const sources = new Set(links.map(link => link[0]));
+  currentMapData = {
+    links: Array.isArray(links) ? links.filter(link => Array.isArray(link) && link.length >= 2) : [],
+    pages: Array.isArray(pages) ? pages.filter(page => page && page.url) : []
+  };
+
+  const pageByUrl = new Map(currentMapData.pages.map(page => [page.url, page]));
+  const nodes = [...new Set([
+    ...currentMapData.links.flatMap(link => [String(link[0]), String(link[1])]),
+    ...currentMapData.pages.map(page => String(page.url))
+  ])];
+  const sources = new Set(currentMapData.links.map(link => String(link[0])));
   const levels = new Map();
+
   nodes.forEach(node => {
     const page = pageByUrl.get(node);
-    levels.set(node, page ? Math.max(0, Math.min(3, Number(page.depth) || 0)) : (sources.has(node) ? 0 : 1));
-  });
-  const rings = new Map();
-  nodes.forEach(node => {
-    const level = levels.get(node);
-    if (!rings.has(level)) rings.set(level, []);
-    rings.get(level).push(node);
+    const depth = page
+      ? Math.max(0, Math.min(3, Number(page.depth) || 0))
+      : (sources.has(node) ? 0 : 1);
+    levels.set(node, depth);
   });
 
-  const positions = new Map();
-  for (const [level, ring] of rings.entries()) {
-    if (level === 0 && ring.length === 1) {
-      positions.set(ring[0], [550, 380]);
-      continue;
+  const search = ($("map-search")?.value || "").trim().toLocaleLowerCase();
+  const matchesOnly = Boolean($("map-matches-only")?.checked);
+  const matchedNodes = new Set(nodes.filter(node => Boolean(pageByUrl.get(node)?.matches?.length)));
+  const seeds = new Set(nodes.filter(node => {
+    const page = pageByUrl.get(node);
+    const text = [node, page?.title || ""].join(" ").toLocaleLowerCase();
+    return (!search || text.includes(search)) && (!matchesOnly || matchedNodes.has(node));
+  }));
+
+  let visibleNodes = new Set(nodes);
+  if (search || matchesOnly) {
+    visibleNodes = new Set(seeds);
+    if (seeds.size) {
+      currentMapData.links.forEach(([source, target]) => {
+        const a = String(source), b = String(target);
+        if (seeds.has(a) || seeds.has(b)) {
+          visibleNodes.add(a);
+          visibleNodes.add(b);
+        }
+      });
+      // Keep the case origin visible for orientation without expanding all its children.
+      nodes.forEach(node => {
+        if (levels.get(node) === 0) visibleNodes.add(node);
+      });
     }
-    const radius = level === 0 ? 82 : 112 + (level - 1) * 92;
-    ring.forEach((node, index) => {
-      const angle = (2 * Math.PI * index / ring.length) - Math.PI / 2;
-      positions.set(node, [550 + radius * Math.cos(angle), 380 + radius * Math.sin(angle)]);
+  }
+
+  const visible = nodes.filter(node => visibleNodes.has(node));
+  const visibleLinks = currentMapData.links.filter(([source, target]) =>
+    visibleNodes.has(String(source)) && visibleNodes.has(String(target))
+  );
+  const groups = new Map();
+  visible.forEach(node => {
+    const depth = levels.get(node) || 0;
+    if (!groups.has(depth)) groups.set(depth, []);
+    groups.get(depth).push(node);
+  });
+  groups.forEach(group => group.sort((a, b) => {
+    const aMatch = matchedNodes.has(a) ? 0 : 1;
+    const bMatch = matchedNodes.has(b) ? 0 : 1;
+    return aMatch - bMatch || a.localeCompare(b);
+  }));
+
+  const maxDepth = Math.max(0, ...groups.keys());
+  const maxRows = Math.max(0, ...[...groups.values()].map(group => group.length));
+  const nodeWidth = 292;
+  const nodeHeight = 54;
+  const columnWidth = 316;
+  const columnGap = 18;
+  const rowStep = 70;
+  const left = 16;
+  const top = 54;
+  const mapWidth = left * 2 + (maxDepth + 1) * (columnWidth + columnGap) - columnGap;
+  const mapHeight = top + Math.max(1, maxRows) * rowStep + 18;
+  const svg = $("map");
+  svg.setAttribute("viewBox", "0 0 " + mapWidth + " " + mapHeight);
+  svg.setAttribute("width", mapWidth);
+  svg.setAttribute("height", mapHeight);
+  svg.style.width = mapWidth + "px";
+  svg.style.height = mapHeight + "px";
+
+  const positions = new Map();
+  const elements = [];
+  for (let depth = 0; depth <= maxDepth; depth++) {
+    const x = left + depth * (columnWidth + columnGap);
+    elements.push(svgNode("rect", {
+      x, y: 10, width: columnWidth, height: mapHeight - 20, class: "map-column"
+    }));
+    const heading = svgNode("text", {
+      x: x + 12, y: 32, class: "map-column-title"
+    });
+    heading.textContent = depth === 0 ? "ORIGIN / SOURCE" : "DISCOVERY LEVEL " + depth;
+    elements.push(heading);
+
+    const group = groups.get(depth) || [];
+    group.forEach((node, index) => {
+      positions.set(node, {
+        x: x + 10,
+        y: top + index * rowStep
+      });
     });
   }
 
-  const lines = [];
-  links.forEach(([source, target]) => {
+  visibleLinks.forEach(([rawSource, rawTarget]) => {
+    const source = String(rawSource), target = String(rawTarget);
     const a = positions.get(source), b = positions.get(target);
-    if (a && b) lines.push(svgNode("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1] }));
+    if (!a || !b || source === target) return;
+    const x1 = a.x + nodeWidth;
+    const y1 = a.y + nodeHeight / 2;
+    const x2 = b.x;
+    const y2 = b.y + nodeHeight / 2;
+    const bend = Math.max(24, Math.abs(x2 - x1) * 0.42);
+    const path = svgNode("path", {
+      d: "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " + y1 + ", " +
+        (x2 - bend) + " " + y2 + ", " + x2 + " " + y2,
+      class: "map-edge" +
+        (matchedNodes.has(source) || matchedNodes.has(target) ? " matched-edge" : "")
+    });
+    elements.push(path);
   });
-  const dots = nodes.map(node => {
-    const [x, y] = positions.get(node);
+
+  visible.forEach(node => {
+    const position = positions.get(node);
+    if (!position) return;
     const page = pageByUrl.get(node);
-    const matched = Boolean(page?.matches?.length);
-    const isRoot = page ? Number(page.depth) === 0 : sources.has(node);
-    const group = svgNode("g", {});
-    const rectClass = [isRoot ? "main" : "", matched ? "matched" : ""].filter(Boolean).join(" ");
-    group.append(svgNode("rect", { x: x - 5, y: y - 5, width: 10, height: 10, class: rectClass }));
-    const text = svgNode("text", { x: x + 9, y: y + 4 });
-    text.textContent = shortNodeLabel(node);
-    group.append(text);
+    const matched = matchedNodes.has(node);
+    const isRoot = (levels.get(node) || 0) === 0;
+    const group = svgNode("g", {
+      class: "map-node" + (isRoot ? " root" : "") + (matched ? " matched" : ""),
+      tabindex: 0,
+      role: "button",
+      "aria-label": node
+    });
+    group.append(svgNode("rect", {
+      x: position.x, y: position.y, width: nodeWidth, height: nodeHeight, class: "node-card"
+    }));
+
+    const primary = svgNode("text", {
+      x: position.x + 12, y: position.y + 20, class: "node-title"
+    });
+    primary.textContent = shortNodeLabel(page?.title || node, 38);
+    const secondary = svgNode("text", {
+      x: position.x + 12, y: position.y + 40, class: "node-url"
+    });
+    const meta = page
+      ? shortNodeLabel(node, 42) + " · HTTP " + (page.status ?? "?")
+      : shortNodeLabel(node, 46);
+    secondary.textContent = meta;
+
     const tooltip = svgNode("title", {});
-    tooltip.textContent = node + (matched ? "\\nPinned matches: " + page.matches.join(", ") : "");
-    group.append(tooltip);
-    group.onclick = () => {
+    tooltip.textContent = node +
+      (matched ? "\nPinned matches: " + page.matches.join(", ") : "");
+    group.append(primary, secondary, tooltip);
+
+    const openTarget = () => {
       $("target").value = node;
       if (typeof updateLookupBreakdown === "function") updateLookupBreakdown();
       show("lookup");
     };
-    return group;
+    group.addEventListener("click", openTarget);
+    group.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openTarget();
+      }
+    });
+    elements.push(group);
   });
-  $("map").replaceChildren(...lines, ...dots);
+
+  if (!visible.length) {
+    const empty = svgNode("text", {
+      x: 28, y: 100, class: "map-empty"
+    });
+    empty.textContent = search || matchesOnly
+      ? "No URLs match these map filters."
+      : "No relationship data has been saved in this case yet.";
+    elements.push(empty);
+  }
+
+  svg.replaceChildren(...elements);
+  const matchedCount = matchedNodes.size;
+  $("map-summary").textContent =
+    visible.length + " of " + nodes.length + " URLs shown · " +
+    visibleLinks.length + " of " + currentMapData.links.length + " links · " +
+    matchedCount + " pinned-match URLs";
 }
+
+$("map-search").addEventListener("input", () =>
+  drawMap(currentMapData.links, currentMapData.pages));
+$("map-matches-only").addEventListener("change", () =>
+  drawMap(currentMapData.links, currentMapData.pages));
+$("map-reset").onclick = () => {
+  $("map-search").value = "";
+  $("map-matches-only").checked = false;
+  drawMap(currentMapData.links, currentMapData.pages);
+};
 
 function appendHighlightedText(parent, value, terms) {
   const text = String(value || "");
