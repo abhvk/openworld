@@ -80,19 +80,17 @@ function renderPageInventory(analysis) {
 function applyBrowserSnapshot(snapshot, options = {}) {
   if (!snapshot) return;
   browserPage.snapshot = snapshot;
-  const isSqli = Boolean(options.sqli);
-  const shot = $(isSqli ? "sqli-browser-shot" : "browser-shot");
-  if (snapshot.screenshot) shot.src = snapshot.screenshot;
-  if (!isSqli) {
-    if (snapshot.url) $("browser-address").value = snapshot.url;
-    browserSetStatus(snapshot.title ? snapshot.title + " · " + snapshot.url : (snapshot.url || "Ready"));
-    renderPageInventory(snapshot.analysis);
-    $("browser-back").disabled = !snapshot.can_back;
-    $("browser-forward").disabled = false;
-  } else {
-    $("sqli-browser-status").textContent =
-      (snapshot.title || "Page loaded") + " · " + (snapshot.url || "");
+  if (snapshot.screenshot) {
+    $("browser-shot").src = snapshot.screenshot;
+    $("sqli-browser-shot").src = snapshot.screenshot;
   }
+  if (snapshot.url) $("browser-address").value = snapshot.url;
+  browserSetStatus(snapshot.title ? snapshot.title + " · " + snapshot.url : (snapshot.url || "Ready"));
+  $("sqli-browser-status").textContent =
+    (snapshot.title || "Page loaded") + " · " + (snapshot.url || "");
+  renderPageInventory(snapshot.analysis);
+  $("browser-back").disabled = !snapshot.can_back;
+  $("browser-forward").disabled = false;
 }
 
 async function withBrowserAction(action, statusText) {
@@ -274,7 +272,6 @@ async function refreshBrowserCasePanel() {
 window.refreshBrowserCasePanel = refreshBrowserCasePanel;
 window.renderSqliBrowserSnapshot = snapshot => {
   browserPage.snapshot = snapshot;
-  applyBrowserSnapshot(snapshot, { sqli: true });
   applyBrowserSnapshot(snapshot);
 };
 window.renderPageInventory = renderPageInventory;
