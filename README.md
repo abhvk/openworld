@@ -112,3 +112,6 @@ Each case can store pinned words or phrases. Open the **Pinned words** item in t
 
 For a Git checkout, OpenWorld reads the installed commit from `.git`; a valid `state.json` commit marker is used as a fallback. If neither is available, the installed revision is shown as unknown and the app suppresses the update warning rather than repeatedly reporting a false positive. Windows Setup installations can use **Update now** in the New version tab: the app signals its installed launcher to download and validate the latest repository archive, replace the application folder with rollback protection, and restart.
 
+
+
+Potential SQLi indicators receive one bounded repeat check using the same GET variation. Database-error candidates must reproduce the same signature with matching response metadata and normalized content; boolean-differential candidates must reproduce both the true-like and false-like response pattern. Findings are labelled **Verified indicator** or **Inconclusive** and include sample counts. Verification does not prove exploitability. The scanner continues to avoid cookies, authentication, POST submissions, redirects, access-control bypass and database extraction; repeat checks only run for candidates already observed during the initial bounded pass.
