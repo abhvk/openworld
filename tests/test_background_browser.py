@@ -74,3 +74,40 @@ def test_open_external_url_uses_only_validated_http_urls(monkeypatch):
 
     assert result["opened"] is True
     assert opened and opened[0][0].startswith("https://")
+
+
+
+def test_command_terminates_its_own_child_when_cancelled(monkeypatch):
+    from threading import Event
+    import subprocess
+
+    cancelled = Event()
+    state = {"calls": 0, "terminated": False, "killed": False}
+
+    class FakeProcess:
+        returncode = -15
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def communicate(self, timeout=None):
+            state["calls"] += 1
+            if state["calls"] == 1:
+                cancelled.set()
+                raise subprocess.TimeoutExpired("ping", timeout)
+            return ("Stopped by OpenWorld", None)
+
+        def terminate(self):
+            state["terminated"] = True
+
+        def kill(self):
+            state["killed"] = True
+
+    monkeypatch.setattr(backend.subprocess, "Popen", FakeProcess)
+    api = object.__new__(backend.Api)
+
+    result = api.command("ping", "example.com", cancelled=cancelled)
+
+    assert state["terminated"] is True
+    assert state["killed"] is False
+    assert result == ""
