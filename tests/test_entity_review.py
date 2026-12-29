@@ -140,21 +140,32 @@ def test_merge_coalesces_duplicate_relationships_and_undo_restores_both_records(
     data = store.case(case_id)
     source = next(item for item in data["entities"] if item["value"] == "alpha.example.com")
     target = next(item for item in data["entities"] if item["value"] == "beta.example.com")
+    ip_entity = next(item for item in data["entities"] if item["value"] == "192.0.2.10")
     source_link = next(item for item in data["relationships"] if item["source_id"] == source["id"])
-    target_link = next(item for item in data["relationships"] if item["source_id"] == target["id"])
+    target_manual = store.create_manual_relationship(
+        case_id, target["id"], ip_entity["id"], "resolves_to",
+        data["evidence"][1]["id"], "Manual second observation",
+    )
+    # Create an equivalent target edge with the source edge's evidence ID so
+    # the merge coalesces two relationship rows rather than creating a clone.
+    target_link = store.create_manual_relationship(
+        case_id, target["id"], ip_entity["id"], "resolves_to",
+        data["evidence"][0]["id"], "Pre-existing canonical edge",
+    )
     store.set_relationship_verification(case_id, source_link["id"], "disputed", "Contradictory observation.")
 
     merged = store.merge_entities(case_id, source["id"], target["id"])
-    merged_link = next(item for item in store.case(case_id)["relationships"] if item["id"] == target_link["id"])
+    merged_link = next(item for item in store.case(case_id)["relationships"] if item["id"] == target_link["relationship_id"])
     assert merged_link["is_active"] == 1
     assert merged_link["verification_status"] == "disputed"
 
     store.undo_entity_merge(case_id, merged["merge_id"])
     restored = store.case(case_id)["relationships"]
     assert next(item for item in restored if item["id"] == source_link["id"])["is_active"] == 1
-    restored_target_link = next(item for item in restored if item["id"] == target_link["id"])
-    assert restored_target_link["verification_status"] == "unverified"
+    restored_target_link = next(item for item in restored if item["id"] == target_link["relationship_id"])
+    assert restored_target_link["verification_status"] == "confirmed"
     assert restored_target_link["is_active"] == 1
+    assert restored_target_link["verification_note"] == "Pre-existing canonical edge"
 
 
 def test_merge_rejects_different_types_and_cross_case_entities(tmp_path, monkeypatch):
