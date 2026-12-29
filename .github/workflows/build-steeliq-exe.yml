@@ -1,0 +1,56 @@
+name: Build SteelIQ Windows desktop app
+
+on:
+  push:
+    branches:
+      - feature/steeliq-webview
+    paths:
+      - "steeliq.py"
+      - "requirements.txt"
+      - ".github/workflows/build-steeliq-exe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install application and packager
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Build SteelIQ desktop executable
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name SteelIQ --collect-all PySide6 --collect-all shiboken6 steeliq.py
+
+      - name: Include build instructions
+        shell: pwsh
+        run: |
+          @'
+          SteelIQ Desktop
+          ===============
+
+          Run SteelIQ.exe from this folder. Keep the _internal folder beside it.
+          The app loads the live SteelIQ website and needs an internet connection.
+          This is a Chromium webview wrapper, not an offline copy of the website.
+          '@ | Set-Content -Path "dist/SteelIQ/README.txt" -Encoding UTF8
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SteelIQ-Windows-x64
+          path: dist/SteelIQ/
+          if-no-files-found: error
+          retention-days: 30
