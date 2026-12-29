@@ -12,6 +12,7 @@
   <button class="nav active" data-view="lookup" data-icon="search">Lookup</button>
   <button class="nav" data-view="cases" data-icon="box">Case map</button>
   <button class="nav" data-view="wifi" data-icon="wifi">Networks</button>
+  <button class="nav" data-view="sqli" data-icon="shield">SQLi Tester</button>
   <button class="nav" data-view="needs" data-icon="box">Requirements</button>
   <button class="nav" data-view="update" data-icon="download">New version</button>
   <h2>Active case</h2>
@@ -51,6 +52,34 @@
     <header><h2>Networks · Wi-Fi workstation</h2><button id="scan" data-icon="refresh">Refresh</button></header>
     <p id="wifinote"></p>
     <table><thead><tr><th>Network</th><th>Signal</th><th>Channel</th><th>Band</th><th>Security</th><th>Router address (BSSID)</th></tr></thead><tbody id="nets"></tbody></table>
+  </div>
+  <div id="sqli" class="view" hidden>
+    <header><h2>SQL Injection Tester</h2><span id="sqli-job-status">Idle</span></header>
+    <section>
+      <strong>Authorized endpoint test</strong>
+      <p>Enter one HTTP(S) URL with query parameters, for example https://example.com/product?id=10. This module sends bounded, read-only GET variations to the supplied endpoint only. It does not crawl pages, submit forms, send cookies or authentication headers, bypass access controls, or extract data.</p>
+      <input id="sqli-url" type="url" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://your-site.example/item?id=10">
+      <label class="sqli-consent"><input id="sqli-authorized" type="checkbox"> I own this endpoint or have explicit permission to perform this security test.</label>
+      <p class="sqli-warning">Do not include passwords, session identifiers, API keys, or other secrets in the URL. Test only systems you are authorized to assess. Up to 5 query parameters and 16 total GET requests per scan.</p>
+      <div class="tools">
+        <button id="sqli-run" data-icon="shield" disabled>Run bounded test</button>
+        <button id="sqli-cancel" hidden>Cancel test</button>
+      </div>
+      <div class="sqli-console">
+        <div class="sqli-console-title"><span>SCAN LOG</span><span id="sqli-state">IDLE</span></div>
+        <pre id="sqli-log" role="log" aria-live="polite">[OpenWorld] Ready. An authorized endpoint URL is required.</pre>
+      </div>
+    </section>
+    <section>
+      <strong>Assessment results</strong>
+      <p id="sqli-summary">No scan has been run.</p>
+      <table>
+        <thead><tr><th>Parameter</th><th>Indicator</th><th>Severity</th><th>Confidence</th><th>Evidence</th></tr></thead>
+        <tbody id="sqli-findings"></tbody>
+      </table>
+      <pre id="sqli-observations">Results will appear here.</pre>
+      <p id="sqli-limitations">A clean result does not prove the endpoint is secure. Findings are indicators requiring manual verification.</p>
+    </section>
   </div>
   <div id="needs" class="view" hidden>
     <header><h2>Requirements</h2><button id="recheck" data-icon="refresh">Check again</button></header>

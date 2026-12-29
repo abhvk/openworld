@@ -34,3 +34,11 @@ aside > * { flex-shrink: 0; }
 #map text { fill: #e8edf2; font-size: 11px; }
 #map g { cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
+
+.sqli-consent { display: flex; align-items: center; gap: 8px; margin: 11px 0; color: #c4cdd6; }
+.sqli-consent input { width: auto; flex: none; }
+.sqli-warning { color: #d7b56d; font-size: 12px; }
+.sqli-console { margin-top: 12px; border: 1px solid #26303b; background: #080d12; }
+.sqli-console-title { display: flex; justify-content: space-between; gap: 12px; padding: 8px 11px; border-bottom: 1px solid #26303b; color: #35d0ba; font: 11px "Cascadia Code", Consolas, monospace; letter-spacing: .04em; }
+#sqli-state { color: #8b9aa7; }
+#sqli-log { min-height: 150px; max-height: 280px; overflow: auto; margin: 0; padding: 11px; color: #b8c8cf; background: transparent; font: 12px/1.55 "Cascadia Code", Consolas, monospace; }

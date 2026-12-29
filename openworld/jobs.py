@@ -119,7 +119,12 @@ class JobManager:
                 self._set(job_id, status="cancelled", message="Cancelled before execution")
                 return
             self._set(job_id, status="running", progress=1, message="Worker started")
-            result = self.runner(row["tool"], row["target"], row["case_id"], cancelled)
+            if row["tool"] == "sqli":
+                def report(message, progress=None):
+                    self._set(job_id, progress=progress, message=str(message)[:1200])
+                result = self.runner(row["tool"], row["target"], row["case_id"], cancelled, report)
+            else:
+                result = self.runner(row["tool"], row["target"], row["case_id"], cancelled)
             if cancelled.is_set():
                 self._set(job_id, status="cancelled", message="Cancellation acknowledged")
             else:
