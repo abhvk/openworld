@@ -114,3 +114,43 @@ def test_command_terminates_its_own_child_when_cancelled(monkeypatch):
     assert state["terminated"] is True
     assert state["killed"] is False
     assert result == ""
+
+
+
+def test_playwright_inventory_only_marks_safe_same_origin_get_inputs():
+    from openworld.services.browser import PlaywrightBrowser
+
+    browser = object.__new__(PlaywrightBrowser)
+    analysis = {
+        "url": "https://example.com/search",
+        "counts": {},
+        "forms_detail": [
+            {
+                "index": 0, "method": "GET", "action": "https://example.com/search",
+                "fields": [
+                    {"field_index": 0, "name": "q", "type": "search", "visible": True, "disabled": False},
+                    {"field_index": 1, "name": "csrf_token", "type": "hidden", "visible": False, "disabled": False},
+                ],
+                "required_hidden_count": 0,
+            },
+            {
+                "index": 1, "method": "POST", "action": "https://example.com/login",
+                "fields": [
+                    {"field_index": 0, "name": "username", "type": "text", "visible": True, "disabled": False},
+                ],
+                "required_hidden_count": 0,
+            },
+        ],
+        "fields": [
+            {"form_index": 0, "field_index": 0, "name": "q"},
+            {"form_index": 1, "field_index": 0, "name": "username"},
+        ],
+    }
+
+    browser._annotate_candidates(analysis)
+
+    assert analysis["forms_detail"][0]["safe_get_candidate"] is False
+    assert analysis["forms_detail"][0]["fields"][0]["testable"] is False
+    assert analysis["forms_detail"][1]["safe_get_candidate"] is False
+    assert analysis["forms_detail"][1]["fields"][0]["testable"] is False
+    assert analysis["fields"][0]["testable"] is False
