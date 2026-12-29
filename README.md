@@ -8,6 +8,7 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 - Same-origin URL crawling through three link levels, with a 40-page cap and collected HTML
 - Case-level pinned words and phrases, retroactive page matching, highlighted HTML/text and map nodes
 - IP address RDAP enrichment and reverse lookup
+- TLS certificate collection on TCP/443, including fingerprint, subject, issuer, validity dates, SANs, negotiated protocol and system-trust verification status
 - Passive subdomain discovery through Certificate Transparency
 - MX, SPF/TXT and DMARC DNS record checks
 - Ping, NSLookup and traceroute
@@ -17,6 +18,8 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 - Case evidence vault with compressed immutable snapshots, SHA-256 integrity checks, source metadata and collection timestamps
 - Automatic case entity register for domains, IP addresses, URLs and email addresses, with evidence-linked relationships and an activity audit trail
 - Dedicated Entity Intelligence workspace with searchable entity and relationship registers, direct evidence provenance drill-down and focused one-hop graph exploration
+- Historical Change Detection timeline comparing successive DNS, subdomain, HTTP header, page-crawl and TLS certificate snapshots
+- Added, modified and no-longer-observed event classifications with evidence-linked side-by-side snapshot inspection
 - Entity observation counts and supporting-evidence links, including a compatibility backfill for evidence collected before this update
 - URL hand-offs between Lookup, the persistent Chromium Browser and SQLi, including page-level actions from saved crawl results
 - Native, tabbed Chromium browser with its own persistent OpenWorld profile, bookmarks, history, downloads and find-in-page
@@ -40,6 +43,15 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 Job and case databases are stored under the current user's application-data directory (`%LOCALAPPDATA%/OpenWorld` on Windows). The first run copies a legacy `cases.sqlite3` beside the project into this durable location after an SQLite integrity check. The Windows updater also preserves that legacy database before replacing the application folder. Subsequent app updates therefore do not replace or delete case data.
 
 ## Case evidence and entity intelligence
+
+## Historical change detection
+
+Open **Change history** with an active case selected. OpenWorld compares each new successful DNS, Certificate Transparency subdomain, HTTP header, URL crawl and TLS certificate snapshot against the latest earlier successful comparable snapshot for the same case, source and target. An initial collection establishes a baseline; a second collection is required before differences can be reported. Failed, cancelled, malformed or incomplete collections are skipped as comparison baselines.
+
+The timeline classifies differences as **Newly observed**, **Modified** or **No longer observed**. "No longer observed" is intentionally not labelled as deletion: DNS answers, subdomain sources and response headers can vary or be temporarily unavailable. Crawl comparison reports page-level changes and does not infer that a page has been deleted merely because it was not reached in a later bounded crawl. Each change row links to the previous and current evidence records for side-by-side inspection. Query values are removed from target grouping keys, and known sensitive query parameters are redacted in change-history target previews.
+
+The TLS Certificate lookup connects to TCP port 443 and validates the certificate chain and hostname using the operating system's trust store. It records the leaf fingerprint, serial number, subject, issuer, validity dates, subject alternative names and negotiated TLS protocol/cipher. Certificates that fail trust or hostname validation are not silently marked verified; the collector reports the connection failure rather than storing a successful snapshot.
+
 
 Each saved case finding creates an evidence record with a stable reference such as `OW-E12`, source module, target, collection timestamp, content type, original byte length and SHA-256 digest. Evidence snapshots are compressed in SQLite and are not overwritten by later collections. The Case Explorer can inspect a snapshot and verifies its digest against the stored payload. The HTML report includes evidence references, hashes, integrity status, entity inventory and relationships.
 
