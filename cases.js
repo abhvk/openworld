@@ -306,6 +306,14 @@ function drawCaseTable(links, pages = []) {
         }
       };
       action.append(open);
+      if (/^https?:\/\//i.test(row.value)) {
+        const sqli = document.createElement("button");
+        sqli.type = "button";
+        sqli.className = "case-open-url";
+        sqli.textContent = "SQLi";
+        sqli.onclick = () => window.openSqliUrl(row.value);
+        action.append(sqli);
+      }
       tr.append(level, title, status, hits, address, action);
       body.append(tr);
     });
@@ -397,6 +405,12 @@ function renderPage(page, terms) {
   meta.className = "page-meta";
   meta.textContent = page.url + (page.truncated ? " · stored source truncated" : "");
   box.append(meta);
+  const pageActions = document.createElement("div");
+  pageActions.className = "tools lookup-result-actions";
+  const browse = intelActionButton("Open in Browser", () => window.openBrowserUrl(page.url));
+  const assess = intelActionButton("Open in SQLi", () => window.openSqliUrl(page.url));
+  pageActions.append(browse, assess);
+  box.append(pageActions);
 
   if (page.matches?.length) {
     const hits = document.createElement("p");
