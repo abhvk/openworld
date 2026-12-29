@@ -27,7 +27,6 @@ def test_validate_scan_url_accepts_http_get_endpoint(value):
     "",
     "example.com?id=1",
     "ftp://example.com/item?id=1",
-    "https://example.com/item",
     "https://user:pass@example.com/item?id=1",
     "https://example.com/item?id=1#section",
     "https://bad host/item?id=1",
@@ -38,6 +37,43 @@ def test_validate_scan_url_rejects_unsafe_or_unbounded_targets(value):
     with pytest.raises(ValueError):
         validate_scan_url(value)
 
+
+
+def test_validate_scan_url_accepts_page_without_query_parameters():
+    assert validate_scan_url("https://example.com/search") == "https://example.com/search"
+
+
+def test_scan_without_parameters_performs_only_baseline_request():
+    calls = []
+
+    def fake_fetch(url, cancelled):
+        calls.append(url)
+        return {"status": 200, "body": "<html><body>Search page loaded successfully.</body></html>", "truncated": False}
+
+    payload = json.loads(scan_sql_injection("https://example.com/search", Event(), fetcher=fake_fetch))
+
+    assert len(calls) == 1
+    assert payload["status"] == "no_indicators"
+    assert payload["parameters_tested"] == 0
+    assert payload["requests_planned_max"] == 1
+    assert "baseline-only" in payload["observations"][0]
+
+
+def test_scan_only_tests_selected_form_parameter_indexes():
+    calls = []
+
+    def fake_fetch(url, cancelled):
+        calls.append(url)
+        return {"status": 200, "body": "<html><body>Stable search response for this page.</body></html>", "truncated": False}
+
+    url = "https://example.com/search?q=OpenWorldProbe&page=1"
+    payload = json.loads(scan_sql_injection(
+        url, Event(), fetcher=fake_fetch, parameter_indexes=[0]
+    ))
+
+    assert len(calls) == 4
+    assert payload["parameters_tested"] == 1
+    assert payload["requests_planned_max"] == 4
 
 def test_probe_replaces_only_selected_query_parameter():
     url = "https://example.com/item?id=10&lang=en"
