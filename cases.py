@@ -354,24 +354,41 @@ class Cases:
                 html.escape(item["integrity"]) + "</td></tr>"
             )
         body.append("</table>")
-        body.append(f"<h2>Entity register · {len(data.get('entities', []))}</h2><table border='1' cellpadding='6' cellspacing='0'><tr><th>Type</th><th>Entity</th><th>Observations</th><th>First seen</th><th>Last seen</th></tr>")
+        body.append(f"<h2>Entity register · {len(data.get('entities', []))}</h2><table border='1' cellpadding='6' cellspacing='0'><tr><th>Type</th><th>Entity</th><th>Review status</th><th>Review note</th><th>Merged into</th><th>Observations</th><th>First seen</th><th>Last seen</th></tr>")
         for item in data.get("entities", []):
             body.append(
                 "<tr><td>" + html.escape(item["entity_type"]) + "</td><td>" +
                 html.escape(item["value"]) + "</td><td>" +
+                html.escape(item.get("verification_status", "unverified")) + "</td><td>" +
+                html.escape(item.get("verification_note", "")) + "</td><td>" +
+                html.escape(item.get("merged_into_value") or "") + "</td><td>" +
                 str(item["observations"]) + "</td><td>" +
                 html.escape(item["first_seen"]) + "</td><td>" +
                 html.escape(item["last_seen"]) + "</td></tr>"
             )
         body.append("</table>")
-        body.append(f"<h2>Relationships · {len(data.get('relationships', []))}</h2><table border='1' cellpadding='6' cellspacing='0'><tr><th>Source</th><th>Relationship</th><th>Target</th><th>Evidence</th><th>Confidence</th></tr>")
+        body.append(f"<h2>Relationships · {len(data.get('relationships', []))}</h2><table border='1' cellpadding='6' cellspacing='0'><tr><th>Source</th><th>Relationship</th><th>Target</th><th>Evidence</th><th>Confidence</th><th>Review status</th><th>Origin</th><th>Active</th></tr>")
         for item in data.get("relationships", []):
             body.append(
                 "<tr><td>" + html.escape(item["source_value"]) + "</td><td>" +
                 html.escape(item["relationship_type"]) + "</td><td>" +
                 html.escape(item["target_value"]) + "</td><td>OW-E" +
                 str(item["evidence_id"]) + "</td><td>" +
-                f"{float(item['confidence']):.0%}" + "</td></tr>"
+                f"{float(item['confidence']):.0%}" + "</td><td>" +
+                html.escape(item.get("verification_status", "unverified")) + "</td><td>" +
+                html.escape(item.get("origin", "inferred")) + "</td><td>" +
+                ("Yes" if item.get("is_active") else "No") + "</td></tr>"
+            )
+        body.append("</table>")
+
+        body.append(f"<h2>Entity merge audit · {len(data.get('merge_history', []))}</h2><table border='1' cellpadding='6' cellspacing='0'><tr><th>Source alias</th><th>Canonical entity</th><th>Merged at</th><th>Undone at</th><th>Status</th></tr>")
+        for item in data.get("merge_history", []):
+            body.append(
+                "<tr><td>" + html.escape(item["source_value"]) + "</td><td>" +
+                html.escape(item["target_value"]) + "</td><td>" +
+                html.escape(item["merged_at"]) + "</td><td>" +
+                html.escape(item.get("undone_at") or "") + "</td><td>" +
+                ("Undone" if item.get("undone_at") else "Active") + "</td></tr>"
             )
         body.append("</table>")
         body.append(f"<h2>Crawled pages · {len(data['pages'])}</h2>")
