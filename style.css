@@ -1,13 +1,27 @@
-* { box-sizing: border-box; }
-body { margin: 0; display: flex; height: 100vh; background: #0f1419; color: #e6e6e6; font: 14px "Segoe UI", sans-serif; }
-aside { width: 220px; padding: 16px; background: #161c23; overflow: auto; }
-main { flex: 1; padding: 20px; overflow: auto; }
-input, button { font: inherit; color: inherit; background: #222b35; border: 1px solid #34404d; border-radius: 6px; padding: 8px 12px; }
+* { box-sizing: border-box; border-radius: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; display: flex; height: 100vh; overflow: hidden; background: #0b0f14; color: #e8edf2; font: 14px "Segoe UI", sans-serif; }
+aside { width: 240px; flex: none; display: flex; flex-direction: column; gap: 4px; padding: 16px 12px; background: #121820; overflow: auto; }
+h1 { font-size: 18px; margin: 0 0 12px; color: #35d0ba; }
+h2 { font-size: 15px; margin: 12px 0 6px; }
+#grip { width: 5px; flex: none; cursor: col-resize; background: #26303b; touch-action: none; }
+#grip:hover, #grip:active { background: #35d0ba; }
+main { flex: 1; min-width: 0; padding: 20px; overflow: auto; }
+input, button { font: inherit; color: inherit; background: #1a222c; border: 1px solid #2d3846; padding: 9px 12px; }
 input { width: 100%; }
-button { cursor: pointer; }
-button:hover, button:focus-visible { border-color: #4da3ff; }
-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-ul { padding: 0; list-style: none; }
+input:focus { outline: 1px solid #35d0ba; }
+button { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+button:hover, button:focus-visible { border-color: #35d0ba; }
+svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
+.nav { background: none; border: 0; border-left: 3px solid transparent; }
+.nav.active { background: #1a222c; border-left-color: #35d0ba; }
+.tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+header { display: flex; justify-content: space-between; align-items: center; }
+ul { list-style: none; padding: 0; margin: 0 0 8px; }
 li { cursor: pointer; padding: 4px 0; overflow-wrap: anywhere; }
-section { background: #161c23; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+section { background: #121820; border: 1px solid #26303b; padding: 12px; margin-bottom: 10px; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+th, td { text-align: left; padding: 9px; border: 1px solid #26303b; overflow-wrap: anywhere; }
+.ok { color: #4ade80; } .missing { color: #fb7185; }
+code { user-select: all; }

@@ -1,4 +1,9 @@
-import json, re, socket, subprocess, urllib.request
+import json, os, re, shutil, socket, subprocess, urllib.request
+from importlib import metadata
+from pathlib import Path
+
+DATA = Path(__file__).resolve().parent.parent
+REPO = "abhvk/openworld"
 
 COMMANDS = {"ping": ["ping", "-n", "4"], "nslookup": ["nslookup"], "tracert": ["tracert", "-d"]}
 
@@ -39,3 +44,33 @@ class Api:
         done = subprocess.run(COMMANDS[name] + [clean(target)], capture_output=True, encoding="oem",
                               errors="replace", timeout=90, creationflags=subprocess.CREATE_NO_WINDOW)
         return done.stdout + done.stderr
+
+    def requirements(self):
+        def library(name):
+            try:
+                return metadata.version(name)
+            except metadata.PackageNotFoundError:
+                return None
+        edge = next((str(p) for p in (Path(os.environ.get(v, "")) / "Microsoft/Edge/Application/msedge.exe"
+                     for v in ("PROGRAMFILES(X86)", "PROGRAMFILES")) if p.exists()), None)
+        rows = [("pywebview", "App window", library("pywebview"), ""),
+                ("playwright", "Page links", library("playwright"), ""),
+                ("Microsoft Edge", "Page links", edge, "winget install Microsoft.Edge"),
+                ("FFmpeg", "Media tools (optional)", shutil.which("ffmpeg"), "winget install Gyan.FFmpeg")]
+        rows += [(n, "Network tool", shutil.which(n), "") for n in ("ping", "nslookup", "tracert")]
+        return [{"name": n, "use": u, "found": f, "fix": x} for n, u, f, x in rows]
+
+    def version(self):
+        state = DATA / "state.json"
+        current = json.loads(state.read_text())["sha"] if state.exists() else ""
+        request = urllib.request.Request(f"https://api.github.com/repos/{REPO}/commits/HEAD",
+                                         headers={"User-Agent": "OpenWorld"})
+        with urllib.request.urlopen(request, timeout=20) as r:
+            latest = json.load(r)
+        return {"current": current[:7], "latest": latest["sha"][:7],
+                "notes": latest["commit"]["message"], "update": current != latest["sha"]}
+
+    def update(self):
+        import webview
+        (DATA / "update.flag").touch()
+        webview.windows[0].destroy()

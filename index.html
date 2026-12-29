@@ -7,24 +7,40 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<aside>
+<aside id="side">
   <h1>OpenWorld</h1>
+  <button class="nav active" data-view="lookup" data-icon="search">Lookup</button>
+  <button class="nav" data-view="needs" data-icon="box">Requirements</button>
+  <button class="nav" data-view="update" data-icon="download">New version</button>
   <h2>History</h2>
-  <ul id="history"></ul>
-  <button id="clear">Clear history</button>
+  <ul id="past"></ul>
+  <button id="clear" data-icon="trash">Clear history</button>
 </aside>
+<div id="grip" title="Drag to resize"></div>
 <main>
-  <input id="target" placeholder="Domain or IP, like example.com" autofocus>
-  <nav>
-    <button data-tool="dns">DNS</button>
-    <button data-tool="whois">WHOIS</button>
-    <button data-tool="headers">HTTP headers</button>
-    <button data-tool="page">Page links</button>
-    <button data-tool="ping">Ping</button>
-    <button data-tool="nslookup">NSLookup</button>
-    <button data-tool="tracert">Traceroute</button>
-  </nav>
-  <div id="results"></div>
+  <div id="lookup" class="view">
+    <input id="target" placeholder="Domain or IP, like example.com" autofocus>
+    <div class="tools">
+      <button data-tool="dns" data-icon="globe">DNS</button>
+      <button data-tool="whois" data-icon="user">WHOIS</button>
+      <button data-tool="headers" data-icon="file">HTTP headers</button>
+      <button data-tool="page" data-icon="link">Page links</button>
+      <button data-tool="ping" data-icon="pulse">Ping</button>
+      <button data-tool="nslookup" data-icon="search">NSLookup</button>
+      <button data-tool="tracert" data-icon="route">Traceroute</button>
+    </div>
+    <div id="results"></div>
+  </div>
+  <div id="needs" class="view" hidden>
+    <header><h2>Requirements</h2><button id="recheck" data-icon="refresh">Check again</button></header>
+    <table><thead><tr><th>Item</th><th>Used for</th><th>Status</th><th>How to install</th></tr></thead><tbody id="rows"></tbody></table>
+    <p>After installing something, close and reopen the app.</p>
+  </div>
+  <div id="update" class="view" hidden>
+    <header><h2>New version</h2><button id="check" data-icon="refresh">Check for updates</button></header>
+    <pre id="info"></pre>
+    <button id="apply" data-icon="download" hidden>Update and restart</button>
+  </div>
 </main>
 <script src="app.js"></script>
 </body>
