@@ -28,7 +28,7 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 2. Open the repository root: the folder that directly contains both index.html and main.py. A GitHub ZIP extracts into an outer openworld-main folder; open that inner folder, not its parent.
 3. Install dependencies: python -m pip install -r requirements.txt.
 4. Run python main.py. The launcher resolves its own folder, so it can also be started from a shortcut or another working directory.
-5. On first browser use, OpenWorld installs the Playwright Chromium runtime if it is missing. This requires an internet connection.
+5. The native browser uses Qt WebEngine bundled with PySide6. On first SQLi page inspection, OpenWorld installs the separate Playwright Chromium runtime if it is missing; this requires an internet connection.
 
 The application stores job data under the current user's local application-data directory. Case findings continue to use the existing cases.sqlite3 database beside the project, so existing investigations are retained.
 
