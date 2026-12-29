@@ -23,8 +23,10 @@ def test_qt_webengine_tab_and_download_api_types_are_available():
     from PySide6.QtWebEngineCore import (
         QWebEngineDownloadRequest,
         QWebEngineNewWindowRequest,
+        QWebEngineSettings,
     )
 
+    assert QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls is not None
     assert QWebEngineNewWindowRequest.DestinationType.InNewBackgroundTab is not None
     assert QWebEngineDownloadRequest.DownloadState.DownloadCompleted is not None
 
