@@ -112,3 +112,28 @@ def test_closed_session_interupts_jobs_until_explicit_resume(tmp_path, monkeypat
         assert second.interrupted() == []
     finally:
         second.close()
+
+
+
+def test_daemon_executor_workers_do_not_hold_process_open():
+    from threading import Event
+    from openworld.daemon_executor import DaemonExecutor
+
+    started = Event()
+    release = Event()
+    pool = DaemonExecutor(max_workers=1, thread_name_prefix="test-daemon")
+
+    def blocking_task():
+        started.set()
+        release.wait(2)
+
+    running = pool.submit(blocking_task)
+    assert started.wait(1)
+    pending = pool.submit(lambda: "should be cancelled")
+    assert all(worker.daemon for worker in pool._threads)
+
+    pool.shutdown(wait=False, cancel_futures=True)
+
+    assert pending.cancelled()
+    release.set()
+    assert running.result(timeout=1) is None
