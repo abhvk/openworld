@@ -82,8 +82,8 @@ def test_duplicate_suggestions_are_review_only_and_type_scoped(tmp_path, monkeyp
     with case_module._database() as db:
         from openworld.case_intelligence import _ensure_entity, now_text
         observed = now_text()
-        first = _ensure_entity(db, case_id, "domain", "examplle.example.com", observed)
-        second = _ensure_entity(db, case_id, "domain", "example.example.com", observed)
+        first = _ensure_entity(db, case_id, "domain", "acmeinternationalgroup.example.com", observed)
+        second = _ensure_entity(db, case_id, "domain", "acmeinternationagroup.example.com", observed)
         third = _ensure_entity(db, case_id, "email", "admin@differentdomain.com", observed)
     suggestions = store.case(case_id)["duplicate_suggestions"]
     assert any(
@@ -297,3 +297,30 @@ def test_undoing_a_merge_is_blocked_until_newer_merge_is_undone(tmp_path, monkey
         store.undo_entity_merge(case_id, first["merge_id"])
     store.undo_entity_merge(case_id, second["merge_id"])
     store.undo_entity_merge(case_id, first["merge_id"])
+
+
+def test_merge_undo_preserves_post_merge_review_on_rewired_relationship(tmp_path, monkeypatch):
+    store, case_id = make_store(tmp_path, monkeypatch)
+    store.save(case_id, "dns", "alpha.example.com", "192.0.2.10")
+    store.save(case_id, "dns", "beta.example.com", "192.0.2.11")
+    data = store.case(case_id)
+    source = next(item for item in data["entities"] if item["value"] == "alpha.example.com")
+    target = next(item for item in data["entities"] if item["value"] == "beta.example.com")
+    original = next(item for item in data["relationships"] if item["source_id"] == source["id"])
+    merge = store.merge_entities(case_id, source["id"], target["id"])
+
+    after = store.case(case_id)
+    clone = next(
+        item for item in after["relationships"]
+        if item["source_id"] == target["id"] and item["target_value"] == "192.0.2.10"
+    )
+    store.set_relationship_verification(case_id, clone["id"], "disputed", "Review of rewired edge.")
+    store.undo_entity_merge(case_id, merge["merge_id"])
+
+    restored = store.case(case_id)["relationships"]
+    original_after = next(item for item in restored if item["id"] == original["id"])
+    clone_after = next(item for item in restored if item["id"] == clone["id"])
+    assert original_after["verification_status"] == "disputed"
+    assert original_after["verification_note"] == "Review of rewired edge."
+    assert original_after["is_active"] == 1
+    assert clone_after["is_active"] == 0
