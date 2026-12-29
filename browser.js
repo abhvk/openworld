@@ -79,7 +79,28 @@ function renderPageInventory(analysis) {
   }));
 }
 
-function applyBrowserSnapshot(snapshot, options = {}) {
+function renderBrowserDiagnostics(snapshot) {
+  const notice = $("browser-diagnostic");
+  const details = $("browser-diagnostic-details");
+  const lines = [];
+  if (snapshot.diagnostic) lines.push(snapshot.diagnostic);
+  const meta = [
+    snapshot.browser_engine || "",
+    snapshot.visible_mode ? "persistent visible session" : "persistent headless session",
+    snapshot.http_status ? "HTTP " + snapshot.http_status : ""
+  ].filter(Boolean).join(" · ");
+  if (meta) lines.push(meta);
+  notice.textContent = lines.join("\\n");
+  notice.hidden = !lines.length;
+
+  const detailsLines = [];
+  for (const item of (snapshot.request_failures || [])) detailsLines.push("REQUEST FAILED · " + item);
+  for (const item of (snapshot.console_errors || [])) detailsLines.push("PAGE ERROR · " + item);
+  $("browser-diagnostic-log").textContent = detailsLines.join("\\n") || "No browser or network errors captured.";
+  details.hidden = !detailsLines.length;
+}
+
+function applyBrowserSnapshot(snapshot) {
   if (!snapshot) return;
   browserPage.snapshot = snapshot;
   if (snapshot.screenshot) {
@@ -90,9 +111,19 @@ function applyBrowserSnapshot(snapshot, options = {}) {
   browserSetStatus(snapshot.title ? snapshot.title + " · " + snapshot.url : (snapshot.url || "Ready"));
   $("sqli-browser-status").textContent =
     (snapshot.title || "Page loaded") + " · " + (snapshot.url || "");
+  if ($("browser-visible-mode").checked !== Boolean(snapshot.visible_mode)) {
+    $("browser-visible-mode").checked = Boolean(snapshot.visible_mode);
+  }
   renderPageInventory(snapshot.analysis);
+  renderBrowserDiagnostics(snapshot);
   $("browser-back").disabled = !snapshot.can_back;
   $("browser-forward").disabled = false;
+}
+
+function showBrowserError(error) {
+  browserSetStatus("Browser error: " + error.message);
+  $("browser-diagnostic").textContent = error.message;
+  $("browser-diagnostic").hidden = false;
 }
 
 async function withBrowserAction(action, statusText) {
@@ -103,7 +134,7 @@ async function withBrowserAction(action, statusText) {
     const snapshot = await action();
     applyBrowserSnapshot(snapshot);
   } catch (error) {
-    browserSetStatus("Browser error: " + error.message);
+    showBrowserError(error);
   } finally {
     browserPage.busy = false;
   }
@@ -141,6 +172,41 @@ $("browser-forward").onclick = () => withBrowserAction(
 $("browser-reload").onclick = () => withBrowserAction(
   () => window.pywebview.api.browser_reload(), "Reloading..."
 );
+
+async function setVisibleBrowserMode(enabled) {
+  const toggle = $("browser-visible-mode");
+  if (browserPage.busy) {
+    toggle.checked = !enabled;
+    return;
+  }
+  browserPage.busy = true;
+  toggle.disabled = true;
+  browserSetStatus(enabled ? "Starting visible Chrome session..." : "Switching to headless browser...");
+  try {
+    const snapshot = await window.pywebview.api.browser_set_visible_mode(enabled);
+    localStorage.setItem("openworld-browser-visible", enabled ? "true" : "false");
+    applyBrowserSnapshot(snapshot);
+    browserSetStatus(enabled
+      ? "Visible browser ready. Sign in manually where required."
+      : "Headless browser ready.");
+  } catch (error) {
+    toggle.checked = !enabled;
+    showBrowserError(error);
+  } finally {
+    toggle.disabled = false;
+    browserPage.busy = false;
+  }
+}
+
+$("browser-visible-mode").onchange = () =>
+  setVisibleBrowserMode($("browser-visible-mode").checked);
+
+window.addEventListener("pywebviewready", () => {
+  if (localStorage.getItem("openworld-browser-visible") === "true") {
+    $("browser-visible-mode").checked = true;
+    setVisibleBrowserMode(true);
+  }
+});
 $("browser-open-external").onclick = async () => {
   const url = $("browser-address").value.trim();
   try {
