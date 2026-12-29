@@ -7,6 +7,7 @@ import socket
 import subprocess
 import threading
 import urllib.request
+import webbrowser
 from importlib import metadata
 from pathlib import Path
 from xml.etree import ElementTree
@@ -159,6 +160,48 @@ class Api(Cases):
 
     def cancel_job(self, job_id):
         return self.jobs.cancel(str(job_id))
+
+    def background_processes(self, limit=80):
+        """Return only OpenWorld-managed background jobs, without bulky output payloads."""
+        rows = self.jobs.list(limit)
+        fields = (
+            "id", "tool", "target", "case_id", "status", "progress",
+            "created_at", "updated_at", "error",
+        )
+        return [{key: row.get(key) for key in fields} for row in rows]
+
+    def stop_background_process(self, job_id):
+        """Request cancellation of one job owned by this JobManager."""
+        job_id = str(job_id or "").strip()
+        if not job_id:
+            raise ValueError("A background job ID is required.")
+        job = self.jobs.get(job_id)
+        if not job:
+            raise ValueError("That OpenWorld background job no longer exists.")
+        if job["status"] not in ("queued", "running", "cancelling"):
+            return {
+                "id": job_id,
+                "status": job["status"],
+                "requested": False,
+                "message": "This job has already finished.",
+            }
+        updated = self.jobs.cancel(job_id)
+        return {
+            "id": job_id,
+            "status": updated["status"] if updated else "unknown",
+            "requested": True,
+            "message": (
+                "Stop requested. The current network operation may finish or time out."
+                if updated and updated["status"] == "cancelling"
+                else "The queued task was stopped."
+            ),
+        }
+
+    def open_external_url(self, raw_url):
+        """Open only a validated HTTP(S) URL in the user's default browser."""
+        url = normalize_http_url(str(raw_url or "").strip())
+        webbrowser.open(url, new=2, autoraise=True)
+        return {"opened": True, "url": url}
 
     def submit_sqli(self, target, authorized=False, case_id=0):
         if authorized is not True:
