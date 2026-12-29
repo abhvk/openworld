@@ -242,7 +242,7 @@ def test_new_observations_for_a_merged_alias_attach_to_canonical_entity(tmp_path
     alias = next(item for item in refreshed["entities"] if item["id"] == source["id"])
     canonical = next(item for item in refreshed["entities"] if item["id"] == target["id"])
     assert alias["observations"] == original_source_count
-    assert canonical["observations"] == 2
+    assert canonical["observations"] == 3
     assert canonical["evidence_count"] == 3
 
 
