@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from openworld.config import DATA_DIR
-from openworld.tor import is_onion_host, save_settings
+from openworld.tor import is_onion_host, proxy_listener_available, save_settings
 
 
 INSPECT_SCRIPT = r"""
@@ -175,6 +175,30 @@ class TorSettingsDialog(QDialog):
         return {"enabled": self.enabled.isChecked(), "host": self.host.text().strip(), "port": self.port.value()}
 
 
+
+
+class OpenWorldBrowserPage(QWebEnginePage):
+    """Restrict browser navigations and guard onion routes before network access."""
+
+    def __init__(self, profile, parent, browser):
+        super().__init__(profile, parent)
+        self.browser = browser
+
+    def acceptNavigationRequest(self, url, navigation_type, is_main_frame):
+        scheme = url.scheme().lower()
+        if scheme not in {"http", "https", "about", "blob", "data"}:
+            self.browser.status.setText("Blocked an unsupported browser URL scheme.")
+            return False
+        if scheme == "about" and url.toString().lower() not in {"about:blank", "about:srcdoc"}:
+            return False
+        if is_onion_host(url.host()) and not self.browser._tor_proxy_ready():
+            self.browser.status.setText(
+                "Blocked .onion navigation: an active local SOCKS5 proxy is required."
+            )
+            return False
+        return super().acceptNavigationRequest(url, navigation_type, is_main_frame)
+
+
 class NativeBrowserWidget(QWidget):
     def __init__(self, api, tor_settings=None, tor_active=False, parent=None):
         super().__init__(parent)
@@ -189,6 +213,7 @@ class NativeBrowserWidget(QWidget):
         self.case_data = {}
         self._building_case_list = False
         self.download_records = []
+        self._closing = False
 
         self.profile = QWebEngineProfile("OpenWorldBrowser", self)
         profile_dir = DATA_DIR / "browser-profile"
@@ -420,7 +445,7 @@ class NativeBrowserWidget(QWidget):
 
     def add_tab(self, url="", switch=True):
         view = QWebEngineView(self.tabs)
-        page = QWebEnginePage(self.profile, view)
+        page = OpenWorldBrowserPage(self.profile, view, self)
         view.setPage(page)
         page.newWindowRequested.connect(lambda request, source=view: self._new_window_request(source, request))
         page.windowCloseRequested.connect(lambda source=view: self.close_tab(self.tabs.indexOf(source)))
@@ -474,8 +499,8 @@ class NativeBrowserWidget(QWidget):
         if not url.isValid() or url.scheme().lower() not in {"http", "https"}:
             self.status.setText("Only HTTP and HTTPS web addresses are supported.")
             return
-        if is_onion_host(url.host()) and not self.tor_active:
-            self.status.setText("This .onion address requires an active local Tor SOCKS proxy. Open Tor settings.")
+        if is_onion_host(url.host()) and not self._tor_proxy_ready():
+            self.status.setText("This .onion address requires an active local SOCKS5 proxy. Open Tor settings.")
             QMessageBox.warning(
                 self, "Tor connection required",
                 "This is an onion address. Start your Tor client, enable the local SOCKS connection in Tor settings, and restart OpenWorld."
@@ -774,6 +799,15 @@ class NativeBrowserWidget(QWidget):
         )
         self.tor_status.setText("Tor: settings saved · restart OpenWorld to apply")
 
+    def _tor_proxy_ready(self):
+        if not self.tor_active or self._closing:
+            return False
+        if not proxy_listener_available(self.tor_settings):
+            self.tor_active = False
+            self.tor_status.setText("Tor SOCKS5 listener disconnected · onion navigation blocked")
+            return False
+        return True
+
     def _update_tor_status(self):
         enabled = bool(self.tor_settings.get("enabled"))
         if not enabled:
@@ -784,6 +818,12 @@ class NativeBrowserWidget(QWidget):
             )
         else:
             self.tor_status.setText("Tor: configured · local SOCKS port unavailable")
+
+    def shutdown(self):
+        if self._closing:
+            return
+        self._closing = True
+        self._save_state()
 
     def _return_to_app(self):
         self._save_state()
