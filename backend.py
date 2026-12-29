@@ -4,6 +4,8 @@ import os
 import re
 import shutil
 import socket
+import ssl
+import hashlib
 import subprocess
 import time
 import threading
@@ -25,7 +27,7 @@ from openworld.services.url_crawler import crawl_site, normalize_http_url, parse
 DATA = Path(__file__).resolve().parent.parent
 REPO = "abhvk/openworld"
 COMMANDS = {"ping": ["ping", "-n", "4"], "nslookup": ["nslookup"], "tracert": ["tracert", "-d"]}
-JOB_TOOLS = {"dns", "whois", "headers", "page", "ping", "nslookup", "tracert", "subdomains", "mail", "ip"}
+JOB_TOOLS = {"dns", "whois", "headers", "page", "ping", "nslookup", "tracert", "subdomains", "mail", "ip", "tls"}
 
 def inspect_app_layout(project_root):
     """Report the resolved project root and the two application entry files."""
@@ -363,6 +365,39 @@ class Api(Cases):
         request = urllib.request.Request(url, headers={"User-Agent": "OpenWorld/0.5"})
         with urllib.request.urlopen(request, timeout=25) as response:
             return f"status: {response.status}\nfinal URL: {response.url}\n{response.headers}"
+
+
+    def tls(self, target):
+        """Collect verified peer-certificate metadata for a host on TCP/443."""
+        host = clean(target)
+        context = ssl.create_default_context()
+        with socket.create_connection((host, 443), timeout=10) as raw_socket:
+            with context.wrap_socket(raw_socket, server_hostname=host) as connection:
+                certificate = connection.getpeercert()
+                der_certificate = connection.getpeercert(binary_form=True)
+                if not certificate or not der_certificate:
+                    raise RuntimeError("The TLS peer did not provide a decodable certificate.")
+                subject_alt_names = sorted(
+                    [[str(kind), str(value)] for kind, value in certificate.get("subjectAltName", [])]
+                )
+                payload = {
+                    "host": host,
+                    "port": 443,
+                    "verified": True,
+                    "verification": "Certificate chain and hostname validated by the system trust store.",
+                    "protocol": connection.version() or "",
+                    "cipher": (connection.cipher() or [""])[0],
+                    "certificate": {
+                        "sha256": hashlib.sha256(der_certificate).hexdigest(),
+                        "serial_number": str(certificate.get("serialNumber") or ""),
+                        "subject": certificate.get("subject", []),
+                        "issuer": certificate.get("issuer", []),
+                        "not_before": str(certificate.get("notBefore") or ""),
+                        "not_after": str(certificate.get("notAfter") or ""),
+                        "subject_alt_names": subject_alt_names,
+                    },
+                }
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
     def command(self, name, target, cancelled=None):
         if name not in COMMANDS:
