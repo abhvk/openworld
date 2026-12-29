@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWebEngineCore import (
     QWebEngineNewWindowRequest,
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from openworld.config import DATA_DIR
+from openworld.daemon_executor import DaemonExecutor
 from openworld.tor import is_onion_host, proxy_listener_available, save_settings
 
 
@@ -200,6 +201,8 @@ class OpenWorldBrowserPage(QWebEnginePage):
 
 
 class NativeBrowserWidget(QWidget):
+    caseDataReady = Signal(int, int, object, str)
+
     def __init__(self, api, tor_settings=None, tor_active=False, parent=None):
         super().__init__(parent)
         self.api = api
@@ -212,6 +215,9 @@ class NativeBrowserWidget(QWidget):
         self.pinned_terms = []
         self.case_data = {}
         self._building_case_list = False
+        self._case_request_id = 0
+        self._case_executor = DaemonExecutor(max_workers=1, thread_name_prefix="ow-browser-case")
+        self.caseDataReady.connect(self._apply_case_data)
         self.download_records = []
         self._closing = False
 
@@ -655,43 +661,78 @@ class NativeBrowserWidget(QWidget):
         self.refresh_case_data()
 
     def refresh_case_data(self, *_):
-        if self._building_case_list:
+        if self._building_case_list or self._closing:
             return
+        self._case_request_id += 1
+        request_id = self._case_request_id
         case_id = int(self.case_combo.currentData() or 0)
+
+        # Clear old case data immediately so a slow response cannot leave the
+        # previous investigation's pinned terms visible under a newly selected case.
+        self.case_data = {}
+        self.pinned_terms = []
+        self.pinned_list.clear()
+        self.linked_list.clear()
+        view = self._current_view()
+        if view:
+            view.page().runJavaScript(f"({HIGHLIGHT_SCRIPT})([])")
+
         if not case_id:
-            self.case_data = {}; self.pinned_terms = []
             self.case_stats.setText("No case selected. Choose a case to view pinned words and saved URLs.")
-            self.pinned_list.clear(); self.linked_list.clear()
             return
+
+        self.case_stats.setText("Loading case intelligence in the background...")
+        self._case_executor.submit(self._fetch_case_data, request_id, case_id)
+
+    def _fetch_case_data(self, request_id, case_id):
         try:
-            self.case_data = self.api.case(case_id)
-            self.pinned_terms = list(self.case_data.get("pinned_terms") or [])
-            pages = self.case_data.get("pages") or []
-            links = self.case_data.get("links") or []
-            urls = {str(page.get("url")) for page in pages if page.get("url")}
-            for pair in links:
-                if isinstance(pair, (list, tuple)) and len(pair) == 2:
-                    urls.add(str(pair[1]))
-            ordered = sorted(urls)
-            self.case_stats.setText(
-                f"{len(self.pinned_terms)} pinned words · {len(ordered)} linked URLs · "
-                f"{len(pages)} crawled pages · {self.case_data.get('matched_pages', 0)} matched pages"
+            data = self.api.case(case_id)
+            error = ""
+        except Exception as exception:
+            data = None
+            error = str(exception)
+        if not self._closing:
+            self.caseDataReady.emit(request_id, case_id, data, error)
+
+    def _apply_case_data(self, request_id, case_id, data, error):
+        if self._closing or request_id != self._case_request_id:
+            return
+        if int(self.case_combo.currentData() or 0) != case_id:
+            return
+        if error:
+            self.case_stats.setText("Case inspection failed: " + error)
+            return
+        if not isinstance(data, dict):
+            self.case_stats.setText("Case inspection returned an invalid response.")
+            return
+
+        self.case_data = data
+        self.pinned_terms = list(data.get("pinned_terms") or [])
+        pages = data.get("pages") or []
+        links = data.get("links") or []
+        urls = {str(page.get("url")) for page in pages if page.get("url")}
+        for pair in links:
+            if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                urls.add(str(pair[1]))
+        ordered = sorted(urls)
+        self.case_stats.setText(
+            f"{len(self.pinned_terms)} pinned words · {len(ordered)} linked URLs · "
+            f"{len(pages)} crawled pages · {data.get('matched_pages', 0)} matched pages"
+        )
+        self.pinned_list.clear()
+        for term in self.pinned_terms:
+            self.pinned_list.addItem(str(term))
+        self.linked_list.clear()
+        for url in ordered[:250]:
+            item = QListWidgetItem(self._display_url(url))
+            item.setData(Qt.ItemDataRole.UserRole, url)
+            self.linked_list.addItem(item)
+
+        view = self._current_view()
+        if view and self.pinned_terms:
+            view.page().runJavaScript(
+                f"({HIGHLIGHT_SCRIPT})({json.dumps(self.pinned_terms, ensure_ascii=True)})"
             )
-            self.pinned_list.clear()
-            for term in self.pinned_terms:
-                self.pinned_list.addItem(str(term))
-            self.linked_list.clear()
-            for url in ordered[:250]:
-                item = QListWidgetItem(self._display_url(url))
-                item.setData(Qt.ItemDataRole.UserRole, url)
-                self.linked_list.addItem(item)
-            view = self._current_view()
-            if view and self.pinned_terms:
-                view.page().runJavaScript(
-                    f"({HIGHLIGHT_SCRIPT})({json.dumps(self.pinned_terms, ensure_ascii=False)})"
-                )
-        except Exception as error:
-            self.case_stats.setText("Case inspection failed: " + str(error))
 
     @staticmethod
     def _display_url(raw):
@@ -823,6 +864,8 @@ class NativeBrowserWidget(QWidget):
         if self._closing:
             return
         self._closing = True
+        self._case_request_id += 1
+        self._case_executor.shutdown(wait=False, cancel_futures=True)
         self._save_state()
 
     def _return_to_app(self):
