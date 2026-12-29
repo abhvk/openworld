@@ -50,7 +50,7 @@ Only the local application shell receives the Python bridge. Remote pages in the
 
 The native browser can open `.onion` addresses when a Tor client is already running locally and OpenWorld is configured to use its SOCKS proxy. Open **Tor settings**, enable the proxy, and choose the local SOCKS endpoint. A Tor service commonly listens on `127.0.0.1:9050`; Tor Browser commonly uses `127.0.0.1:9150` while Tor Browser is running. Restart OpenWorld after changing the setting.
 
-OpenWorld does not bundle or start Tor. The proxy setting applies to the native Qt WebEngine browser only; Lookup, SQLi automation, crawlers and Python background requests do not use Tor. A local SOCKS listener being available does not prove that Tor has finished connecting. Ordinary Chromium through Tor is not equivalent to Tor Browser and does not provide Tor Browser's anti-fingerprinting protections. Do not treat this mode as a guarantee of anonymity. For anonymity-sensitive browsing, use the official Tor Browser.
+OpenWorld does not bundle or start Tor. The proxy setting applies to the native Qt WebEngine browser only; Lookup, SQLi automation, crawlers and Python background requests do not use Tor. OpenWorld checks that the local service responds to a SOCKS5 handshake; this still does not prove that Tor has bootstrapped or that traffic is anonymous. Ordinary Chromium through Tor is not equivalent to Tor Browser and does not provide Tor Browser's anti-fingerprinting protections. Do not treat this mode as a guarantee of anonymity. For anonymity-sensitive browsing, use the official Tor Browser.
 
 ## SQL injection testing
 
