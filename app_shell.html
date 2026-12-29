@@ -148,6 +148,8 @@
       <div><span>RELATIONSHIPS</span><strong id="intel-kpi-relationships">0</strong></div>
       <div><span>EVIDENCE LINKS</span><strong id="intel-kpi-evidence">0</strong></div>
       <div><span>ENTITY TYPES</span><strong id="intel-kpi-types">0</strong></div>
+      <div><span>VERIFIED</span><strong id="intel-kpi-verified">0</strong></div>
+      <div><span>DISPUTED</span><strong id="intel-kpi-disputed">0</strong></div>
     </div>
     <div class="intel-toolbar">
       <input id="intel-search" type="search" placeholder="Search domains, IPs, URLs and email addresses..." autocomplete="off">
@@ -157,26 +159,45 @@
       <select id="intel-relation-type" aria-label="Filter relationship type">
         <option value="">All relationship types</option>
       </select>
+      <select id="intel-verification-status" aria-label="Filter entity review status">
+        <option value="">All verification states</option>
+        <option value="unverified">Unverified</option>
+        <option value="confirmed">Confirmed</option>
+        <option value="disputed">Disputed</option>
+        <option value="merged">Merged aliases</option>
+      </select>
       <div class="case-view-switch intel-view-switch" role="group" aria-label="Entity intelligence view">
         <button type="button" data-intel-view="entities" class="selected">Entities</button>
         <button type="button" data-intel-view="relationships">Relationships</button>
         <button type="button" data-intel-view="graph">Graph</button>
+        <button type="button" data-intel-view="duplicates">Duplicate review</button>
       </div>
     </div>
     <section id="intel-entities-panel" class="intel-panel">
       <div class="intel-panel-heading"><strong>Entity register</strong><span id="intel-entity-summary" class="case-intel-meta">No entities indexed.</span></div>
       <div class="case-table-scroll">
         <table class="case-intel-table intel-entity-table">
-          <thead><tr><th>Type</th><th>Entity</th><th>Observations</th><th>Evidence</th><th>Relations</th><th>First seen</th><th>Last seen</th><th></th></tr></thead>
+          <thead><tr><th>Type</th><th>Entity</th><th>Review status</th><th>Observations</th><th>Evidence</th><th>Relations</th><th>First seen</th><th>Last seen</th><th></th></tr></thead>
           <tbody id="intel-entity-rows"></tbody>
         </table>
       </div>
     </section>
     <section id="intel-relationships-panel" class="intel-panel" hidden>
       <div class="intel-panel-heading"><strong>Evidence-backed relationships</strong><span id="intel-relationship-summary" class="case-intel-meta"></span></div>
+      <div class="intel-relationship-review">
+        <label>Relationship <select id="intel-relationship-review-id"></select></label>
+        <label>Review status
+          <select id="intel-relationship-review-status">
+            <option value="unverified">Unverified</option><option value="confirmed">Confirmed</option><option value="disputed">Disputed</option>
+          </select>
+        </label>
+        <label>Investigator note <textarea id="intel-relationship-review-note" rows="2" maxlength="1200" placeholder="Why is this relationship confirmed or disputed?"></textarea></label>
+        <button id="intel-relationship-review-save" type="button">Save relationship review</button>
+        <span id="intel-relationship-review-message" class="case-intel-note"></span>
+      </div>
       <div class="case-table-scroll">
         <table class="case-intel-table">
-          <thead><tr><th>Source</th><th>Relationship</th><th>Target</th><th>Evidence</th><th>Confidence</th><th>Collected</th><th></th></tr></thead>
+          <thead><tr><th>Source</th><th>Relationship</th><th>Target</th><th>Evidence</th><th>Confidence</th><th>Review</th><th>Origin</th><th>Collected</th><th></th></tr></thead>
           <tbody id="intel-relationship-rows"></tbody>
         </table>
       </div>
@@ -195,12 +216,51 @@
         <svg id="intel-graph" viewBox="0 0 1100 720" role="img" aria-label="Selected entity relationship graph"></svg>
       </div>
     </section>
+    <section id="intel-duplicates-panel" class="intel-panel" hidden>
+      <div class="intel-panel-heading"><strong>Possible duplicate entities</strong><span id="intel-duplicate-summary" class="case-intel-meta">No candidates.</span></div>
+      <p class="case-intel-note">Candidates are generated from high textual similarity among domain names or email addresses. Similarity is only a lead; inspect both entities and their evidence before merging. Merges are limited to entities of the same type.</p>
+      <div class="case-table-scroll">
+        <table class="case-intel-table">
+          <thead><tr><th>Type</th><th>Candidate A</th><th>Candidate B</th><th>Similarity</th><th>Evidence A/B</th><th></th></tr></thead>
+          <tbody id="intel-duplicate-rows"></tbody>
+        </table>
+      </div>
+      <div class="intel-panel-heading"><strong>Merge audit history</strong><span class="case-intel-meta">Original entities and evidence are retained.</span></div>
+      <div class="case-table-scroll">
+        <table class="case-intel-table">
+          <thead><tr><th>Source alias</th><th>Canonical entity</th><th>Merged at</th><th>Status</th><th></th></tr></thead>
+          <tbody id="intel-merge-rows"></tbody>
+        </table>
+      </div>
+    </section>
     <section id="intel-detail-panel" class="intel-detail-panel" hidden>
       <header><div><h3 id="intel-detail-title">Entity detail</h3><p id="intel-detail-meta" class="case-intel-note"></p></div><button id="intel-detail-close" type="button">Close</button></header>
+      <div class="intel-review-grid">
+        <section>
+          <h4>Entity verification</h4>
+          <label>Review status
+            <select id="intel-entity-review-status">
+              <option value="unverified">Unverified</option><option value="confirmed">Confirmed</option><option value="disputed">Disputed</option>
+            </select>
+          </label>
+          <textarea id="intel-entity-review-note" rows="3" maxlength="1200" placeholder="Investigator note / reason for the status..."></textarea>
+          <button id="intel-entity-review-save" type="button">Save entity review</button>
+          <p id="intel-entity-review-message" class="case-intel-note"></p>
+        </section>
+        <section>
+          <h4>Link a related entity</h4>
+          <label>Target entity <select id="intel-link-target"></select></label>
+          <label>Relationship type <input id="intel-link-type" maxlength="60" value="related_to" placeholder="hosted_on"></label>
+          <label>Supporting evidence <select id="intel-link-evidence"></select></label>
+          <textarea id="intel-link-note" rows="2" maxlength="1200" placeholder="Why does this evidence support the relationship?"></textarea>
+          <button id="intel-link-create" type="button">Create confirmed link</button>
+          <p id="intel-link-message" class="case-intel-note"></p>
+        </section>
+      </div>
       <h4>Supporting evidence</h4>
       <div class="case-table-scroll"><table class="case-intel-table"><thead><tr><th>Reference</th><th>Source</th><th>Target</th><th>Collected</th><th>Integrity</th><th></th></tr></thead><tbody id="intel-detail-evidence"></tbody></table></div>
       <h4>Connected relationships</h4>
-      <div class="case-table-scroll"><table class="case-intel-table"><thead><tr><th>Source</th><th>Relationship</th><th>Target</th><th>Evidence</th><th>Confidence</th><th></th></tr></thead><tbody id="intel-detail-relationships"></tbody></table></div>
+      <div class="case-table-scroll"><table class="case-intel-table"><thead><tr><th>Source</th><th>Relationship</th><th>Target</th><th>Evidence</th><th>Confidence</th><th>Review</th><th></th></tr></thead><tbody id="intel-detail-relationships"></tbody></table></div>
     </section>
   </div>
   <div id="changes" class="view" hidden>

@@ -18,6 +18,9 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 - Case evidence vault with compressed immutable snapshots, SHA-256 integrity checks, source metadata and collection timestamps
 - Automatic case entity register for domains, IP addresses, URLs and email addresses, with evidence-linked relationships and an activity audit trail
 - Dedicated Entity Intelligence workspace with searchable entity and relationship registers, direct evidence provenance drill-down and focused one-hop graph exploration
+- Entity verification states (unverified, confirmed, disputed) with investigator notes and review timestamps; relationship verification, manual evidence-backed linking and soft removal
+- Duplicate review suggestions for highly similar domain names and email addresses; suggestions never trigger automatic merges
+- Reversible same-type entity merges that retain source aliases and evidence, rewire or coalesce relationships, preserve merge audit records and require newer merges to be undone first
 - Historical Change Detection timeline comparing successive DNS, subdomain, HTTP header, page-crawl and TLS certificate snapshots
 - Added, modified and no-longer-observed event classifications with evidence-linked side-by-side snapshot inspection
 - Entity observation counts and supporting-evidence links, including a compatibility backfill for evidence collected before this update
@@ -43,6 +46,16 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 Job and case databases are stored under the current user's application-data directory (`%LOCALAPPDATA%/OpenWorld` on Windows). The first run copies a legacy `cases.sqlite3` beside the project into this durable location after an SQLite integrity check. The Windows updater also preserves that legacy database before replacing the application folder. Subsequent app updates therefore do not replace or delete case data.
 
 ## Case evidence and entity intelligence
+
+## Entity verification and correlation
+
+Automatically extracted entities and relationships start as **Unverified**. Investigators can mark entities and relationships **Confirmed** or **Disputed**, attach notes, and review the timestamp of the last status change. The entity register can be filtered by review state. Status changes, manual links, removals, restores, merges and merge undo operations are recorded in the case activity log.
+
+Possible duplicate pairs are suggestions only. Current similarity suggestions are limited to domain names and email addresses with a high textual similarity and a shared parent-domain grouping. OpenWorld does not merge candidates automatically. Review both entities and their evidence before choosing a merge direction; merges are restricted to the same entity type.
+
+A manual relationship must connect two different, unmerged entities and cite a verified evidence snapshot from the active case. It is created as a manually added, confirmed relationship. Automatically inferred relationships remain unverified until reviewed. Removed relationships are retained as inactive records rather than deleted.
+
+Merging retains the original source entity as an alias, transfers its evidence-observation links to the canonical entity, and re-associates or coalesces evidence-backed relationships. Original evidence and relationship records remain available. The merge audit records the data changes required for an undo. Merges involving the same canonical entity must be undone in reverse order, and a canonical entity that already has aliases cannot be merged away until those prior merges are undone. New observations of a merged alias are associated with its canonical entity.
 
 ## Historical change detection
 

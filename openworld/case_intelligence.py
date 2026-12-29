@@ -11,6 +11,7 @@ import hashlib
 import ipaddress
 import json
 import re
+from difflib import SequenceMatcher
 from datetime import datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -84,6 +85,10 @@ CREATE TABLE IF NOT EXISTS entities (
     last_seen TEXT NOT NULL,
     observations INTEGER NOT NULL DEFAULT 1,
     attributes_json TEXT NOT NULL DEFAULT '{}',
+    verification_status TEXT NOT NULL DEFAULT 'unverified',
+    verification_note TEXT NOT NULL DEFAULT '',
+    verification_updated_at TEXT NOT NULL DEFAULT '',
+    merged_into_id INTEGER REFERENCES entities(id) ON DELETE SET NULL,
     UNIQUE(case_id, entity_type, normalized_value)
 );
 CREATE INDEX IF NOT EXISTS idx_entities_case_type
@@ -113,12 +118,34 @@ CREATE TABLE IF NOT EXISTS relationships (
     confidence REAL NOT NULL DEFAULT 0.75,
     created_at TEXT NOT NULL,
     metadata_json TEXT NOT NULL DEFAULT '{}',
+    verification_status TEXT NOT NULL DEFAULT 'unverified',
+    verification_note TEXT NOT NULL DEFAULT '',
+    verification_updated_at TEXT NOT NULL DEFAULT '',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    removed_at TEXT NOT NULL DEFAULT '',
+    origin TEXT NOT NULL DEFAULT 'inferred',
     UNIQUE(case_id, source_entity_id, target_entity_id, relationship_type, evidence_id),
     CHECK(source_entity_id <> target_entity_id),
     CHECK(confidence >= 0 AND confidence <= 1)
 );
 CREATE INDEX IF NOT EXISTS idx_relationships_case
     ON relationships(case_id, relationship_type);
+
+CREATE TABLE IF NOT EXISTS entity_merge_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id INTEGER NOT NULL,
+    source_entity_id INTEGER NOT NULL REFERENCES entities(id),
+    target_entity_id INTEGER NOT NULL REFERENCES entities(id),
+    merged_at TEXT NOT NULL,
+    undone_at TEXT NOT NULL DEFAULT '',
+    source_previous_status TEXT NOT NULL,
+    source_previous_note TEXT NOT NULL DEFAULT '',
+    copied_evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+    relationship_map_json TEXT NOT NULL DEFAULT '[]',
+    metadata_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_entity_merges_case
+    ON entity_merge_history(case_id, merged_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS case_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -147,6 +174,7 @@ def ensure_schema(db) -> None:
         "ON evidence(case_id, source_tool, target_key, id DESC)"
     )
     _backfill_target_keys(db)
+    _ensure_review_columns(db)
     _backfill_entity_observations(db)
 
 
@@ -416,6 +444,655 @@ def _record_snapshot_changes(
     return count
 
 
+
+def _ensure_review_columns(db) -> None:
+    """Add review fields to databases created by earlier OpenWorld releases."""
+    additions = {
+        "entities": {
+            "verification_status": "TEXT NOT NULL DEFAULT 'unverified'",
+            "verification_note": "TEXT NOT NULL DEFAULT ''",
+            "verification_updated_at": "TEXT NOT NULL DEFAULT ''",
+            "merged_into_id": "INTEGER REFERENCES entities(id) ON DELETE SET NULL",
+        },
+        "relationships": {
+            "verification_status": "TEXT NOT NULL DEFAULT 'unverified'",
+            "verification_note": "TEXT NOT NULL DEFAULT ''",
+            "verification_updated_at": "TEXT NOT NULL DEFAULT ''",
+            "is_active": "INTEGER NOT NULL DEFAULT 1",
+            "removed_at": "TEXT NOT NULL DEFAULT ''",
+            "origin": "TEXT NOT NULL DEFAULT 'inferred'",
+        },
+    }
+    for table, columns in additions.items():
+        existing = {row[1] for row in db.execute(f"PRAGMA table_info({table})").fetchall()}
+        for column, declaration in columns.items():
+            if column not in existing:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_relationships_case_active "
+        "ON relationships(case_id, is_active, verification_status)"
+    )
+
+
+def _validate_review_status(status: str) -> str:
+    value = str(status or "").strip().casefold()
+    if value not in {"unverified", "confirmed", "disputed"}:
+        raise ValueError("Choose Unverified, Confirmed or Disputed.")
+    return value
+
+
+def _review_note(note: str) -> str:
+    value = str(note or "").strip()
+    if len(value) > 1200 or any(ord(char) < 32 and char not in (chr(10), chr(9)) for char in value):
+        raise ValueError("Review notes must be at most 1,200 characters.")
+    return value
+
+
+def update_entity_verification(db, case_id: int, entity_id: int, status: str, note: str = "") -> dict:
+    status = _validate_review_status(status)
+    note = _review_note(note)
+    entity = db.execute(
+        "SELECT id,value,merged_into_id FROM entities WHERE case_id=? AND id=?",
+        (int(case_id), int(entity_id)),
+    ).fetchone()
+    if not entity:
+        raise ValueError("Entity was not found in the selected case.")
+    if entity["merged_into_id"]:
+        raise ValueError("Review the canonical entity instead of a merged alias.")
+    updated_at = now_text()
+    db.execute(
+        """
+        UPDATE entities SET verification_status=?,verification_note=?,verification_updated_at=?
+        WHERE case_id=? AND id=?
+        """,
+        (status, note, updated_at, int(case_id), int(entity_id)),
+    )
+    log_event(
+        db, case_id, "entity_reviewed",
+        f"Entity {entity['value']} marked {status}.",
+        {"entity_id": int(entity_id), "status": status, "reviewed_at": updated_at},
+    )
+    return {"entity_id": int(entity_id), "verification_status": status, "verification_note": note,
+            "verification_updated_at": updated_at}
+
+
+def update_relationship_review(
+    db, case_id: int, relationship_id: int, status: str, note: str = "",
+) -> dict:
+    status = _validate_review_status(status)
+    note = _review_note(note)
+    relation = db.execute(
+        """
+        SELECT r.id,r.relationship_type,s.value AS source_value,t.value AS target_value,r.is_active
+        FROM relationships r
+        JOIN entities s ON s.id=r.source_entity_id
+        JOIN entities t ON t.id=r.target_entity_id
+        WHERE r.case_id=? AND r.id=?
+        """,
+        (int(case_id), int(relationship_id)),
+    ).fetchone()
+    if not relation:
+        raise ValueError("Relationship was not found in the selected case.")
+    if not relation["is_active"]:
+        raise ValueError("Restore the relationship before reviewing it.")
+    updated_at = now_text()
+    db.execute(
+        """
+        UPDATE relationships
+        SET verification_status=?,verification_note=?,verification_updated_at=?
+        WHERE case_id=? AND id=?
+        """,
+        (status, note, updated_at, int(case_id), int(relationship_id)),
+    )
+    log_event(
+        db, case_id, "relationship_reviewed",
+        f"Relationship {relation['source_value']} → {relation['target_value']} marked {status}.",
+        {"relationship_id": int(relationship_id), "status": status, "reviewed_at": updated_at},
+    )
+    return {"relationship_id": int(relationship_id), "verification_status": status,
+            "verification_note": note, "verification_updated_at": updated_at}
+
+
+def set_relationship_active(db, case_id: int, relationship_id: int, active: bool) -> dict:
+    relation = db.execute(
+        """
+        SELECT r.id,r.relationship_type,s.value AS source_value,t.value AS target_value,r.is_active,
+               s.merged_into_id AS source_merged_into_id,t.merged_into_id AS target_merged_into_id
+        FROM relationships r
+        JOIN entities s ON s.id=r.source_entity_id AND s.case_id=r.case_id
+        JOIN entities t ON t.id=r.target_entity_id AND t.case_id=r.case_id
+        WHERE r.case_id=? AND r.id=?
+        """,
+        (int(case_id), int(relationship_id)),
+    ).fetchone()
+    if not relation:
+        raise ValueError("Relationship was not found in the selected case.")
+    if active and (relation["source_merged_into_id"] or relation["target_merged_into_id"]):
+        raise ValueError("Undo the entity merge before restoring a relationship that references a merged alias.")
+    updated_at = now_text()
+    value = 1 if active else 0
+    db.execute(
+        "UPDATE relationships SET is_active=?,removed_at=? WHERE case_id=? AND id=?",
+        (value, "" if active else updated_at, int(case_id), int(relationship_id)),
+    )
+    log_event(
+        db, case_id, "relationship_restored" if active else "relationship_removed",
+        f"Relationship {relation['source_value']} → {relation['target_value']} "
+        + ("restored." if active else "removed from the active relationship map."),
+        {"relationship_id": int(relationship_id), "active": bool(active)},
+    )
+    return {"relationship_id": int(relationship_id), "is_active": bool(active)}
+
+
+def create_manual_relationship(
+    db, case_id: int, source_entity_id: int, target_entity_id: int,
+    relationship_type: str, evidence_id: int, note: str = "",
+) -> dict:
+    source_id, target_id = int(source_entity_id), int(target_entity_id)
+    evidence_id = int(evidence_id)
+    if source_id == target_id:
+        raise ValueError("An entity cannot be linked to itself.")
+    relation_type = re.sub(r"[^a-z0-9_]+", "_", str(relationship_type or "").strip().casefold()).strip("_")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{1,59}", relation_type):
+        raise ValueError("Enter a relationship type with 2–60 letters, numbers or underscores.")
+    note = _review_note(note)
+    source = db.execute(
+        "SELECT id,value,merged_into_id FROM entities WHERE case_id=? AND id=?",
+        (int(case_id), source_id),
+    ).fetchone()
+    target = db.execute(
+        "SELECT id,value,merged_into_id FROM entities WHERE case_id=? AND id=?",
+        (int(case_id), target_id),
+    ).fetchone()
+    if not source or not target:
+        raise ValueError("Both entities must belong to the selected case.")
+    if source["merged_into_id"] or target["merged_into_id"]:
+        raise ValueError("Use canonical, unmerged entities when creating a relationship.")
+    evidence = db.execute(
+        """
+        SELECT id,content_encoding,content,sha256,byte_length
+        FROM evidence WHERE case_id=? AND id=?
+        """,
+        (int(case_id), evidence_id),
+    ).fetchone()
+    if not evidence or not _verified(evidence):
+        raise ValueError("Choose an intact, verified evidence snapshot from the selected case.")
+    existing = db.execute(
+        """
+        SELECT id FROM relationships
+        WHERE case_id=? AND source_entity_id=? AND target_entity_id=?
+          AND relationship_type=? AND evidence_id=?
+        """,
+        (int(case_id), source_id, target_id, relation_type, evidence_id),
+    ).fetchone()
+    if existing:
+        db.execute(
+            """
+            UPDATE relationships SET is_active=1,removed_at='',verification_status='confirmed',
+                verification_note=?,verification_updated_at=?,origin='manual'
+            WHERE id=? AND case_id=?
+            """,
+            (note, now_text(), int(existing["id"]), int(case_id)),
+        )
+        relationship_id = int(existing["id"])
+    else:
+        created_at = now_text()
+        cursor = db.execute(
+            """
+            INSERT INTO relationships(
+                case_id,source_entity_id,target_entity_id,relationship_type,evidence_id,
+                confidence,created_at,metadata_json,verification_status,verification_note,
+                verification_updated_at,is_active,removed_at,origin
+            ) VALUES(?,?,?,?,?,1.0,?,?, 'confirmed',?,?,1,'','manual')
+            """,
+            (
+                int(case_id), source_id, target_id, relation_type, evidence_id,
+                created_at, json.dumps({"origin": "manual"}, separators=(",", ":")),
+                note, created_at,
+            ),
+        )
+        relationship_id = int(cursor.lastrowid)
+    log_event(
+        db, case_id, "manual_relationship_created",
+        f"Manually linked {source['value']} → {target['value']} ({relation_type}).",
+        {"relationship_id": relationship_id, "source_entity_id": source_id,
+         "target_entity_id": target_id, "evidence_id": evidence_id},
+    )
+    return {"relationship_id": relationship_id, "origin": "manual", "verification_status": "confirmed"}
+
+
+def _duplicate_candidates(db, case_id: int) -> list[dict]:
+    rows = db.execute(
+        """
+        SELECT e.id,e.entity_type,e.value,e.normalized_value,e.verification_status,
+               (SELECT COUNT(*) FROM entity_observations eo
+                WHERE eo.case_id=e.case_id AND eo.entity_id=e.id) AS evidence_count
+        FROM entities e
+        WHERE e.case_id=? AND e.merged_into_id IS NULL
+          AND e.entity_type IN ('domain','email')
+        ORDER BY e.entity_type,e.normalized_value
+        """,
+        (int(case_id),),
+    ).fetchall()
+    grouped: dict[tuple[str, str], list] = {}
+    for row in rows:
+        value = str(row["normalized_value"] or "")
+        if row["entity_type"] == "domain":
+            labels = value.split(".")
+            if len(labels) < 2:
+                continue
+            group_key = ("domain", ".".join(labels[-2:]))
+        else:
+            if "@" not in value:
+                continue
+            group_key = ("email", value.rsplit("@", 1)[1])
+        grouped.setdefault(group_key, []).append(row)
+
+    candidates = []
+    for (entity_type, _), items in grouped.items():
+        if len(items) > 120:
+            continue
+        for index, left in enumerate(items):
+            for right in items[index + 1:]:
+                left_value = str(left["normalized_value"])
+                right_value = str(right["normalized_value"])
+                if entity_type == "email":
+                    left_value = left_value.rsplit("@", 1)[0]
+                    right_value = right_value.rsplit("@", 1)[0]
+                if min(len(left_value), len(right_value)) < 5:
+                    continue
+                score = SequenceMatcher(None, left_value, right_value).ratio()
+                if score < 0.92:
+                    continue
+                candidates.append({
+                    "entity_a_id": int(left["id"]),
+                    "entity_a_type": entity_type,
+                    "entity_a_value": left["value"],
+                    "entity_a_status": left["verification_status"],
+                    "entity_a_evidence_count": int(left["evidence_count"]),
+                    "entity_b_id": int(right["id"]),
+                    "entity_b_value": right["value"],
+                    "entity_b_status": right["verification_status"],
+                    "entity_b_evidence_count": int(right["evidence_count"]),
+                    "similarity": round(score, 4),
+                    "reason": (
+                        "Similar normalized " + entity_type +
+                        " value; inspect evidence before deciding whether these identify the same entity."
+                    ),
+                })
+    candidates.sort(key=lambda item: (-item["similarity"], item["entity_a_value"], item["entity_b_value"]))
+    return candidates[:100]
+
+
+def merge_entities(db, case_id: int, source_entity_id: int, target_entity_id: int) -> dict:
+    source_id, target_id = int(source_entity_id), int(target_entity_id)
+    if source_id == target_id:
+        raise ValueError("Choose two different entities.")
+    source = db.execute(
+        "SELECT * FROM entities WHERE case_id=? AND id=?",
+        (int(case_id), source_id),
+    ).fetchone()
+    target = db.execute(
+        "SELECT * FROM entities WHERE case_id=? AND id=?",
+        (int(case_id), target_id),
+    ).fetchone()
+    if not source or not target:
+        raise ValueError("Both entities must belong to the selected case.")
+    if source["entity_type"] != target["entity_type"]:
+        raise ValueError("Only entities of the same type can be merged.")
+    if source["merged_into_id"] or target["merged_into_id"]:
+        raise ValueError("Only unmerged entities can be merged. Undo the previous merge first.")
+    existing_alias = db.execute(
+        "SELECT 1 FROM entities WHERE case_id=? AND merged_into_id=? LIMIT 1",
+        (int(case_id), source_id),
+    ).fetchone()
+    if existing_alias:
+        raise ValueError("This canonical entity already has merged aliases. Merge into it, or undo its earlier merges first.")
+    merged_at = now_text()
+    source_status = str(source["verification_status"] or "unverified")
+    source_note = str(source["verification_note"] or "")
+    target_previous = {
+        "first_seen": str(target["first_seen"]),
+        "last_seen": str(target["last_seen"]),
+        "observations": int(target["observations"]),
+    }
+
+    copied_evidence_ids = []
+    observations = db.execute(
+        "SELECT evidence_id,observed_at,source_tool FROM entity_observations WHERE case_id=? AND entity_id=?",
+        (int(case_id), source_id),
+    ).fetchall()
+    for item in observations:
+        cursor = db.execute(
+            """
+            INSERT OR IGNORE INTO entity_observations(
+                case_id,entity_id,evidence_id,observed_at,source_tool
+            ) VALUES(?,?,?,?,?)
+            """,
+            (int(case_id), target_id, int(item["evidence_id"]), item["observed_at"], item["source_tool"]),
+        )
+        if cursor.rowcount:
+            copied_evidence_ids.append(int(item["evidence_id"]))
+
+    target_first_seen = min(str(source["first_seen"]), target_previous["first_seen"])
+    target_last_seen = max(str(source["last_seen"]), target_previous["last_seen"])
+    target_observations = target_previous["observations"] + len(copied_evidence_ids)
+    db.execute(
+        "UPDATE entities SET first_seen=?,last_seen=?,observations=? WHERE case_id=? AND id=?",
+        (target_first_seen, target_last_seen, target_observations, int(case_id), target_id),
+    )
+
+    relationship_map = []
+    relations = db.execute(
+        """
+        SELECT * FROM relationships
+        WHERE case_id=? AND is_active=1
+          AND (source_entity_id=? OR target_entity_id=?)
+        ORDER BY id
+        """,
+        (int(case_id), source_id, source_id),
+    ).fetchall()
+    for relation in relations:
+        old_source, old_target = int(relation["source_entity_id"]), int(relation["target_entity_id"])
+        new_source = target_id if old_source == source_id else old_source
+        new_target = target_id if old_target == source_id else old_target
+        mapping = {"original_id": int(relation["id"]), "kind": "self" if new_source == new_target else ""}
+        if new_source != new_target:
+            existing = db.execute(
+                """
+                SELECT * FROM relationships
+                WHERE case_id=? AND source_entity_id=? AND target_entity_id=?
+                  AND relationship_type=? AND evidence_id=?
+                """,
+                (
+                    int(case_id), new_source, new_target,
+                    relation["relationship_type"], int(relation["evidence_id"]),
+                ),
+            ).fetchone()
+            if existing:
+                mapping.update({
+                    "kind": "existing",
+                    "existing_id": int(existing["id"]),
+                    "existing_active": int(existing["is_active"]),
+                    "existing_removed_at": str(existing["removed_at"] or ""),
+                    "existing_status": str(existing["verification_status"] or "unverified"),
+                    "existing_note": str(existing["verification_note"] or ""),
+                    "existing_updated_at": str(existing["verification_updated_at"] or ""),
+                })
+                rank = {"unverified": 0, "confirmed": 1, "disputed": 2}
+                old_status = str(existing["verification_status"] or "unverified")
+                new_status = str(relation["verification_status"] or "unverified")
+                merged_status = max((old_status, new_status), key=lambda value: rank.get(value, 0))
+                merged_note = str(relation["verification_note"] or existing["verification_note"] or "")
+                db.execute(
+                    """
+                    UPDATE relationships SET is_active=1,removed_at='',
+                        verification_status=?,verification_note=?,verification_updated_at=?
+                    WHERE id=? AND case_id=?
+                    """,
+                    (
+                        merged_status, merged_note, merged_at,
+                        int(existing["id"]), int(case_id),
+                    ),
+                )
+                mapping.update({
+                    "merged_active": 1,
+                    "merged_removed_at": "",
+                    "merged_status": merged_status,
+                    "merged_note": merged_note,
+                    "merged_updated_at": merged_at,
+                })
+            else:
+                metadata = {}
+                try:
+                    metadata = json.loads(relation["metadata_json"] or "{}")
+                except (TypeError, ValueError):
+                    metadata = {}
+                metadata["merged_from_relationship_id"] = int(relation["id"])
+                cursor = db.execute(
+                    """
+                    INSERT INTO relationships(
+                        case_id,source_entity_id,target_entity_id,relationship_type,evidence_id,
+                        confidence,created_at,metadata_json,verification_status,verification_note,
+                        verification_updated_at,is_active,removed_at,origin
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    """,
+                    (
+                        int(case_id), new_source, new_target, relation["relationship_type"],
+                        int(relation["evidence_id"]), float(relation["confidence"]),
+                        relation["created_at"], json.dumps(metadata, ensure_ascii=False, separators=(",", ":")),
+                        relation["verification_status"], relation["verification_note"],
+                        relation["verification_updated_at"], 1, "", relation["origin"],
+                    ),
+                )
+                mapping.update({
+                    "kind": "created",
+                    "clone_id": int(cursor.lastrowid),
+                    "merged_active": 1,
+                    "merged_removed_at": "",
+                    "merged_status": str(relation["verification_status"] or "unverified"),
+                    "merged_note": str(relation["verification_note"] or ""),
+                    "merged_updated_at": str(relation["verification_updated_at"] or ""),
+                })
+        db.execute(
+            "UPDATE relationships SET is_active=0,removed_at=? WHERE id=? AND case_id=?",
+            (merged_at, int(relation["id"]), int(case_id)),
+        )
+        relationship_map.append(mapping)
+
+    db.execute(
+        "UPDATE entities SET merged_into_id=? WHERE case_id=? AND id=?",
+        (target_id, int(case_id), source_id),
+    )
+    cursor = db.execute(
+        """
+        INSERT INTO entity_merge_history(
+            case_id,source_entity_id,target_entity_id,merged_at,source_previous_status,
+            source_previous_note,copied_evidence_ids_json,relationship_map_json,metadata_json
+        ) VALUES(?,?,?,?,?,?,?,?,?)
+        """,
+        (
+            int(case_id), source_id, target_id, merged_at, source_status, source_note,
+            json.dumps(copied_evidence_ids, separators=(",", ":")),
+            json.dumps(relationship_map, ensure_ascii=False, separators=(",", ":")),
+            json.dumps({
+                "source_value": source["value"],
+                "target_value": target["value"],
+                "target_previous": target_previous,
+            }, ensure_ascii=False, separators=(",", ":")),
+        ),
+    )
+    merge_id = int(cursor.lastrowid)
+    log_event(
+        db, case_id, "entities_merged",
+        f"Entity {source['value']} merged into {target['value']}.",
+        {"merge_id": merge_id, "source_entity_id": source_id, "target_entity_id": target_id,
+         "copied_observation_count": len(copied_evidence_ids),
+         "rewired_relationship_count": len(relationship_map)},
+    )
+    return {"merge_id": merge_id, "source_entity_id": source_id, "target_entity_id": target_id,
+            "merged_at": merged_at, "copied_observation_count": len(copied_evidence_ids),
+            "rewired_relationship_count": len(relationship_map)}
+
+
+def undo_entity_merge(db, case_id: int, merge_id: int) -> dict:
+    merge = db.execute(
+        "SELECT * FROM entity_merge_history WHERE case_id=? AND id=?",
+        (int(case_id), int(merge_id)),
+    ).fetchone()
+    if not merge:
+        raise ValueError("Merge history record was not found.")
+    if merge["undone_at"]:
+        raise ValueError("This merge has already been undone.")
+    source_id, target_id = int(merge["source_entity_id"]), int(merge["target_entity_id"])
+    newer = db.execute(
+        """
+        SELECT COUNT(*) FROM entity_merge_history
+        WHERE case_id=? AND id>? AND undone_at=''
+          AND (source_entity_id IN (?,?) OR target_entity_id IN (?,?))
+        """,
+        (int(case_id), int(merge_id), source_id, target_id, source_id, target_id),
+    ).fetchone()[0]
+    if newer:
+        raise ValueError("Undo newer merges involving these entities first.")
+    source = db.execute(
+        "SELECT merged_into_id FROM entities WHERE case_id=? AND id=?",
+        (int(case_id), source_id),
+    ).fetchone()
+    if not source or int(source["merged_into_id"] or 0) != target_id:
+        raise ValueError("The entity merge state no longer matches this audit record.")
+    copied_ids = json.loads(merge["copied_evidence_ids_json"] or "[]")
+    relationship_map = json.loads(merge["relationship_map_json"] or "[]")
+    try:
+        merge_metadata = json.loads(merge["metadata_json"] or "{}")
+    except (TypeError, ValueError):
+        merge_metadata = {}
+    target_previous = merge_metadata.get("target_previous") or {}
+    undone_at = now_text()
+    for item in relationship_map:
+        original_id = int(item["original_id"])
+        if item.get("kind") == "created":
+            clone = db.execute(
+                """
+                SELECT is_active,removed_at,verification_status,verification_note,
+                       verification_updated_at
+                FROM relationships WHERE case_id=? AND id=?
+                """,
+                (int(case_id), int(item["clone_id"])),
+            ).fetchone()
+            changed_after_merge = bool(clone) and (
+                int(clone["is_active"]) != int(item.get("merged_active", 1))
+                or str(clone["removed_at"] or "") != str(item.get("merged_removed_at") or "")
+                or str(clone["verification_status"] or "unverified") != str(item.get("merged_status") or "unverified")
+                or str(clone["verification_note"] or "") != str(item.get("merged_note") or "")
+                or str(clone["verification_updated_at"] or "") != str(item.get("merged_updated_at") or "")
+            )
+            if changed_after_merge and clone:
+                db.execute(
+                    """
+                    UPDATE relationships SET is_active=?,removed_at=?,verification_status=?,
+                        verification_note=?,verification_updated_at=?
+                    WHERE case_id=? AND id=?
+                    """,
+                    (
+                        int(clone["is_active"]), str(clone["removed_at"] or ""),
+                        str(clone["verification_status"] or "unverified"),
+                        str(clone["verification_note"] or ""),
+                        str(clone["verification_updated_at"] or ""),
+                        int(case_id), original_id,
+                    ),
+                )
+            else:
+                db.execute(
+                    "UPDATE relationships SET is_active=1,removed_at='' WHERE case_id=? AND id=?",
+                    (int(case_id), original_id),
+                )
+            db.execute(
+                "UPDATE relationships SET is_active=0,removed_at=? WHERE case_id=? AND id=?",
+                (undone_at, int(case_id), int(item["clone_id"])),
+            )
+        elif item.get("kind") == "existing":
+            current = db.execute(
+                """
+                SELECT is_active,removed_at,verification_status,verification_note,
+                       verification_updated_at
+                FROM relationships WHERE case_id=? AND id=?
+                """,
+                (int(case_id), int(item["existing_id"])),
+            ).fetchone()
+            changed_after_merge = bool(current) and (
+                int(current["is_active"]) != int(item.get("merged_active", 1))
+                or str(current["removed_at"] or "") != str(item.get("merged_removed_at") or "")
+                or str(current["verification_status"] or "unverified") != str(item.get("merged_status") or "unverified")
+                or str(current["verification_note"] or "") != str(item.get("merged_note") or "")
+                or str(current["verification_updated_at"] or "") != str(item.get("merged_updated_at") or "")
+            )
+            if changed_after_merge and current:
+                # Carry later investigator decisions onto the relationship restored
+                # with the original source entity; leave the canonical edge untouched.
+                db.execute(
+                    """
+                    UPDATE relationships SET is_active=?,removed_at=?,verification_status=?,
+                        verification_note=?,verification_updated_at=?
+                    WHERE case_id=? AND id=?
+                    """,
+                    (
+                        int(current["is_active"]), str(current["removed_at"] or ""),
+                        str(current["verification_status"] or "unverified"),
+                        str(current["verification_note"] or ""),
+                        str(current["verification_updated_at"] or ""),
+                        int(case_id), original_id,
+                    ),
+                )
+            else:
+                db.execute(
+                    """
+                    UPDATE relationships SET is_active=?,removed_at=?,verification_status=?,
+                        verification_note=?,verification_updated_at=?
+                    WHERE case_id=? AND id=?
+                    """,
+                    (
+                        int(item["existing_active"]), str(item["existing_removed_at"]),
+                        str(item["existing_status"]), str(item["existing_note"]),
+                        str(item["existing_updated_at"]), int(case_id), int(item["existing_id"]),
+                    ),
+                )
+                db.execute(
+                    "UPDATE relationships SET is_active=1,removed_at='' WHERE case_id=? AND id=?",
+                    (int(case_id), original_id),
+                )
+        else:
+            db.execute(
+                "UPDATE relationships SET is_active=1,removed_at='' WHERE case_id=? AND id=?",
+                (int(case_id), original_id),
+            )
+    for evidence_id in copied_ids:
+        db.execute(
+            "DELETE FROM entity_observations WHERE case_id=? AND entity_id=? AND evidence_id=?",
+            (int(case_id), target_id, int(evidence_id)),
+        )
+    db.execute(
+        "UPDATE entities SET merged_into_id=NULL,verification_status=?,verification_note=? WHERE case_id=? AND id=?",
+        (
+            str(merge["source_previous_status"]), str(merge["source_previous_note"]),
+            int(case_id), source_id,
+        ),
+    )
+    if target_previous:
+        later_observations = db.execute(
+            """
+            SELECT COUNT(DISTINCT evidence_id) AS count,MIN(observed_at) AS first_seen,
+                   MAX(observed_at) AS last_seen
+            FROM entity_observations
+            WHERE case_id=? AND entity_id=? AND observed_at>?
+            """,
+            (int(case_id), target_id, str(merge["merged_at"])),
+        ).fetchone()
+        restored_first = str(target_previous.get("first_seen") or "")
+        if later_observations["first_seen"]:
+            restored_first = min(restored_first, str(later_observations["first_seen"])) if restored_first else str(later_observations["first_seen"])
+        restored_last = max(
+            str(target_previous.get("last_seen") or ""),
+            str(later_observations["last_seen"] or ""),
+        )
+        restored_observations = int(target_previous.get("observations") or 0) + int(later_observations["count"] or 0)
+        db.execute(
+            "UPDATE entities SET first_seen=?,last_seen=?,observations=? WHERE case_id=? AND id=?",
+            (restored_first, restored_last, restored_observations, int(case_id), target_id),
+        )
+    db.execute(
+        "UPDATE entity_merge_history SET undone_at=? WHERE case_id=? AND id=?",
+        (undone_at, int(case_id), int(merge_id)),
+    )
+    log_event(
+        db, case_id, "entity_merge_undone",
+        f"Merge of entity #{source_id} into entity #{target_id} was undone.",
+        {"merge_id": int(merge_id), "source_entity_id": source_id, "target_entity_id": target_id},
+    )
+    return {"merge_id": int(merge_id), "undone_at": undone_at, "source_entity_id": source_id,
+            "target_entity_id": target_id}
+
+
 def safe_source_url(value: str) -> str:
     raw = str(value or "").strip()
     try:
@@ -522,16 +1199,36 @@ def _ensure_entity(db, case_id: int, entity_type: str, value: str, observed_at: 
         INSERT INTO entities(case_id,entity_type,value,normalized_value,first_seen,last_seen,observations)
         VALUES(?,?,?,?,?,?,1)
         ON CONFLICT(case_id,entity_type,normalized_value) DO UPDATE SET
-            last_seen=excluded.last_seen,
-            observations=entities.observations+1
+            last_seen=CASE WHEN entities.merged_into_id IS NULL
+                           THEN excluded.last_seen ELSE entities.last_seen END,
+            observations=CASE WHEN entities.merged_into_id IS NULL
+                              THEN entities.observations+1 ELSE entities.observations END
         """,
         (case_id, entity_type, value, normalized, observed_at, observed_at),
     )
     row = db.execute(
-        "SELECT id FROM entities WHERE case_id=? AND entity_type=? AND normalized_value=?",
+        "SELECT id,merged_into_id FROM entities WHERE case_id=? AND entity_type=? AND normalized_value=?",
         (case_id, entity_type, normalized),
     ).fetchone()
-    return int(row[0]) if row else None
+    if not row:
+        return None
+    entity_id = int(row["id"])
+    if row["merged_into_id"]:
+        canonical_id = int(row["merged_into_id"])
+        db.execute(
+            """
+            UPDATE entities SET last_seen=?,observations=observations+1
+            WHERE case_id=? AND id=? AND merged_into_id IS NULL
+            """,
+            (observed_at, case_id, canonical_id),
+        )
+        canonical = db.execute(
+            "SELECT id FROM entities WHERE case_id=? AND id=? AND merged_into_id IS NULL",
+            (case_id, canonical_id),
+        ).fetchone()
+        if canonical:
+            return int(canonical["id"])
+    return entity_id
 
 
 def _page_payload(output: str):
@@ -751,12 +1448,16 @@ def load_case_intelligence(db, case_id: int) -> dict:
     entity_rows = db.execute(
         """
         SELECT e.id,e.entity_type,e.value,e.first_seen,e.last_seen,e.observations,
+               e.verification_status,e.verification_note,e.verification_updated_at,
+               e.merged_into_id,canonical.value AS merged_into_value,
                (SELECT COUNT(*) FROM entity_observations eo
                 WHERE eo.case_id=e.case_id AND eo.entity_id=e.id) AS evidence_count,
                (SELECT COUNT(*) FROM relationships r
-                WHERE r.case_id=e.case_id
+                WHERE r.case_id=e.case_id AND r.is_active=1
                   AND (r.source_entity_id=e.id OR r.target_entity_id=e.id)) AS relationship_count
-        FROM entities e WHERE e.case_id=?
+        FROM entities e
+        LEFT JOIN entities canonical ON canonical.id=e.merged_into_id AND canonical.case_id=e.case_id
+        WHERE e.case_id=?
         ORDER BY e.entity_type,e.value COLLATE NOCASE
         """,
         (case_id,),
@@ -766,18 +1467,53 @@ def load_case_intelligence(db, case_id: int) -> dict:
     relation_rows = db.execute(
         """
         SELECT r.id,r.relationship_type,r.confidence,r.evidence_id,
+               r.verification_status,r.verification_note,r.verification_updated_at,
+               r.is_active,r.removed_at,r.origin,
                s.id AS source_id,s.entity_type AS source_type,s.value AS source_value,
+               s.merged_into_id AS source_merged_into_id,
                t.id AS target_id,t.entity_type AS target_type,t.value AS target_value,
+               t.merged_into_id AS target_merged_into_id,
                r.created_at
         FROM relationships r
-        JOIN entities s ON s.id=r.source_entity_id
-        JOIN entities t ON t.id=r.target_entity_id
+        JOIN entities s ON s.id=r.source_entity_id AND s.case_id=r.case_id
+        JOIN entities t ON t.id=r.target_entity_id AND t.case_id=r.case_id
         WHERE r.case_id=?
         ORDER BY r.relationship_type,s.value COLLATE NOCASE,t.value COLLATE NOCASE
         """,
         (case_id,),
     ).fetchall()
     relationships = [dict(row) for row in relation_rows]
+    duplicate_suggestions = _duplicate_candidates(db, case_id)
+    merge_rows = db.execute(
+        """
+        SELECT m.id,m.source_entity_id,m.target_entity_id,m.merged_at,m.undone_at,
+               source.value AS source_value,target.value AS target_value,
+               CASE WHEN m.undone_at<>'' THEN 0 WHEN EXISTS (
+                   SELECT 1 FROM entity_merge_history later
+                   WHERE later.case_id=m.case_id AND later.id>m.id AND later.undone_at=''
+                     AND (later.source_entity_id IN (m.source_entity_id,m.target_entity_id)
+                          OR later.target_entity_id IN (m.source_entity_id,m.target_entity_id))
+               ) THEN 0 ELSE 1 END AS can_undo,
+               m.copied_evidence_ids_json,m.relationship_map_json
+        FROM entity_merge_history m
+        JOIN entities source ON source.id=m.source_entity_id AND source.case_id=m.case_id
+        JOIN entities target ON target.id=m.target_entity_id AND target.case_id=m.case_id
+        WHERE m.case_id=?
+        ORDER BY m.id DESC LIMIT 200
+        """,
+        (case_id,),
+    ).fetchall()
+    merge_history = [{
+        "id": int(row["id"]),
+        "source_entity_id": int(row["source_entity_id"]),
+        "target_entity_id": int(row["target_entity_id"]),
+        "source_value": row["source_value"],
+        "target_value": row["target_value"],
+        "merged_at": row["merged_at"],
+        "undone_at": row["undone_at"],
+        "can_undo": bool(row["can_undo"]),
+        "undo_blocked": not bool(row["can_undo"]) and not bool(row["undone_at"]),
+    } for row in merge_rows]
 
 
     change_rows = db.execute(
@@ -819,8 +1555,14 @@ def load_case_intelligence(db, case_id: int) -> dict:
         "relationships": relationships,
         "events": events,
         "entity_count": len(entities),
-        "relationship_count": len(relationships),
+        "relationship_count": sum(1 for item in relationships if item["is_active"]),
         "evidence_count": len(evidence),
+        "active_entity_count": sum(1 for item in entities if not item["merged_into_id"]),
+        "verified_entity_count": sum(1 for item in entities if item["verification_status"] == "confirmed" and not item["merged_into_id"]),
+        "disputed_entity_count": sum(1 for item in entities if item["verification_status"] == "disputed" and not item["merged_into_id"]),
+        "unverified_entity_count": sum(1 for item in entities if item["verification_status"] == "unverified" and not item["merged_into_id"]),
+        "duplicate_suggestions": duplicate_suggestions,
+        "merge_history": merge_history,
         "changes": changes,
         "change_count": len(changes),
         "change_added_count": sum(1 for item in changes if item["change_type"] == "added"),
@@ -833,8 +1575,12 @@ def entity_detail(db, case_id: int, entity_id: int) -> dict:
     """Return an entity and the case-scoped evidence and relationships supporting it."""
     entity = db.execute(
         """
-        SELECT id,case_id,entity_type,value,first_seen,last_seen,observations
-        FROM entities WHERE case_id=? AND id=?
+        SELECT e.id,e.case_id,e.entity_type,e.value,e.first_seen,e.last_seen,e.observations,
+               e.verification_status,e.verification_note,e.verification_updated_at,
+               e.merged_into_id,canonical.value AS merged_into_value
+        FROM entities e
+        LEFT JOIN entities canonical ON canonical.id=e.merged_into_id AND canonical.case_id=e.case_id
+        WHERE e.case_id=? AND e.id=?
         """,
         (int(case_id), int(entity_id)),
     ).fetchone()
@@ -866,11 +1612,15 @@ def entity_detail(db, case_id: int, entity_id: int) -> dict:
     relation_rows = db.execute(
         """
         SELECT r.id,r.relationship_type,r.confidence,r.evidence_id,r.created_at,
+               r.verification_status,r.verification_note,r.verification_updated_at,
+               r.is_active,r.removed_at,r.origin,
                s.id AS source_id,s.entity_type AS source_type,s.value AS source_value,
-               t.id AS target_id,t.entity_type AS target_type,t.value AS target_value
+               s.merged_into_id AS source_merged_into_id,
+               t.id AS target_id,t.entity_type AS target_type,t.value AS target_value,
+               t.merged_into_id AS target_merged_into_id
         FROM relationships r
-        JOIN entities s ON s.id=r.source_entity_id
-        JOIN entities t ON t.id=r.target_entity_id
+        JOIN entities s ON s.id=r.source_entity_id AND s.case_id=r.case_id
+        JOIN entities t ON t.id=r.target_entity_id AND t.case_id=r.case_id
         WHERE r.case_id=? AND (r.source_entity_id=? OR r.target_entity_id=?)
         ORDER BY r.created_at DESC,r.id DESC
         """,

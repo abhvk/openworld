@@ -461,3 +461,73 @@ button:disabled { opacity: .5; cursor: default; }
   .change-toolbar > select,.change-toolbar > label { flex:1 1 140px; }
   .change-compare-columns { grid-template-columns:1fr; }
 }
+
+
+/* Entity verification and correlation */
+.review-state {
+  display:inline-block;
+  padding:2px 6px;
+  border:1px solid #3a4653;
+  background:#141c25;
+  color:#aeb9c5;
+  font-size:10px;
+  font-weight:650;
+  letter-spacing:.035em;
+  white-space:nowrap;
+}
+.review-state.confirmed { border-color:#28695f; color:#7dd9c8; }
+.review-state.disputed { border-color:#795b43; color:#d7b58a; }
+.review-state.merged { border-color:#46515e; color:#99a5b2; }
+.intel-review-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px;
+  margin:12px 0 16px;
+}
+.intel-review-grid section {
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  gap:7px;
+  min-width:0;
+  padding:10px;
+  border:1px solid #2b3642;
+  background:#0d131a;
+}
+.intel-review-grid h4 { margin:0; }
+.intel-review-grid label { display:flex; flex-direction:column; gap:4px; color:#a8b4c1; font-size:11px; }
+.intel-review-grid textarea { width:100%; resize:vertical; }
+.intel-review-grid select,.intel-review-grid input { width:100%; min-width:0; }
+.intel-review-grid button { align-self:flex-start; }
+#intel-duplicate-rows .case-open-url,
+#intel-merge-rows .case-open-url { margin:2px; }
+#intel-duplicate-rows td,#intel-merge-rows td { vertical-align:top; }
+.intel-entity-table { min-width:1180px; }
+#intel-relationships-panel .case-intel-table { min-width:1320px; }
+#intel-detail-panel .case-intel-table { min-width:920px; }
+@media (max-width:760px) {
+  .intel-review-grid { grid-template-columns:1fr; }
+}
+
+.intel-relationship-review {
+  display:grid;
+  grid-template-columns:minmax(180px,1.3fr) minmax(130px,.7fr) minmax(220px,1.5fr) auto;
+  align-items:end;
+  gap:8px;
+  margin:10px 0;
+  padding:10px;
+  border:1px solid #2b3642;
+  background:#0d131a;
+}
+.intel-relationship-review label {
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  color:#a8b4c1;
+  font-size:11px;
+}
+.intel-relationship-review textarea { width:100%; resize:vertical; }
+@media (max-width:900px) {
+  .intel-relationship-review { grid-template-columns:1fr 1fr; }
+  .intel-relationship-review label:nth-child(3) { grid-column:1 / -1; }
+}
