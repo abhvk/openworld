@@ -238,6 +238,9 @@ function show(view, focusId = "") {
   document.querySelectorAll(".nav").forEach(n =>
     n.classList.toggle("active", n.dataset.view === view && (n.dataset.focus || "") === focusId));
   if (view === "needs") loadNeeds();
+  if (view === "intelligence" && typeof window.loadEntityIntelligence === "function") {
+    window.loadEntityIntelligence();
+  }
   if (view === "cases") {
     loadCase().then(() => {
       if (focusId) {
