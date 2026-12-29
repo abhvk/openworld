@@ -165,7 +165,7 @@ def log_event(db, case_id: int, event_type: str, message: str, metadata=None) ->
 
 
 def _target_key(target: str) -> str:
-    """Stable grouping key; remove query and fragment values from HTTP targets."""
+    """Stable target key; retain public query parameters and redact secret values."""
     raw = str(target or "").strip()
     try:
         parsed = urlsplit(raw)
@@ -175,7 +175,13 @@ def _target_key(target: str) -> str:
                 host = f"[{host}]"
             if parsed.port:
                 host += f":{parsed.port}"
-            return urlunsplit((parsed.scheme.lower(), host, parsed.path or "/", "", ""))
+            query = [
+                (key, "[REDACTED]" if key.casefold() in SENSITIVE_QUERY_KEYS else value)
+                for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+            ]
+            return urlunsplit((
+                parsed.scheme.lower(), host, parsed.path or "/", urlencode(query), ""
+            ))
     except ValueError:
         pass
     return raw.rstrip(".").casefold()
