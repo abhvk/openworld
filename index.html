@@ -12,6 +12,7 @@
   <button class="nav active" data-view="lookup" data-icon="search">Lookup</button>
   <button class="nav" data-view="cases" data-icon="box">Case map</button>
   <button class="nav" data-view="wifi" data-icon="wifi">Networks</button>
+  <button class="nav" data-view="email" data-icon="mail">Email Intelligence</button>
   <button class="nav" data-view="needs" data-icon="box">Requirements</button>
   <button class="nav" data-view="update" data-icon="download">New version</button>
   <h2>Active case</h2>
@@ -51,6 +52,31 @@
     <header><h2>Networks · Wi-Fi workstation</h2><button id="scan" data-icon="refresh">Refresh</button></header>
     <p id="wifinote"></p>
     <table><thead><tr><th>Network</th><th>Signal</th><th>Channel</th><th>Band</th><th>Security</th><th>Router address (BSSID)</th></tr></thead><tbody id="nets"></tbody></table>
+  </div>
+  <div id="email" class="view" hidden>
+    <header><h2>Email Intelligence · Holehe</h2><button id="holehe-refresh" data-icon="refresh">Check plugin</button></header>
+    <p id="holehe-plugin-status">Checking optional plugin status...</p>
+    <section>
+      <strong>Account-presence check</strong>
+      <p>Holehe checks whether an email address produces an account-presence signal on supported services. It sends requests to third-party services and may be rate-limited.</p>
+      <input id="holehe-email" type="email" maxlength="254" autocomplete="off" spellcheck="false" placeholder="name@example.com">
+      <label class="checkline"><input id="holehe-authorized" type="checkbox"> I own this email address or have explicit authorization to investigate it.</label>
+      <div class="tools">
+        <button id="holehe-run" data-icon="search" disabled>Run email check</button>
+        <button id="holehe-install" data-icon="download" hidden>Install Holehe</button>
+        <button id="holehe-cancel" hidden>Cancel job</button>
+      </div>
+      <p id="holehe-job-status"></p>
+    </section>
+    <section>
+      <strong>Service results</strong>
+      <p id="holehe-summary">No check has been run in this session.</p>
+      <table>
+        <thead><tr><th>Service</th><th>Domain</th><th>Result</th></tr></thead>
+        <tbody id="holehe-results"></tbody>
+      </table>
+      <p id="holehe-limitations">A positive result is only an account-presence signal, not proof of identity or ownership. A negative result does not prove that an account does not exist.</p>
+    </section>
   </div>
   <div id="needs" class="view" hidden>
     <header><h2>Requirements</h2><button id="recheck" data-icon="refresh">Check again</button></header>
