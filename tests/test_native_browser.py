@@ -125,4 +125,8 @@ def test_link_filters_and_sorting_apply_to_visible_page_links():
         {"same_host_only": False, "link_sort": "Host A–Z"},
     )
     assert len(all_hosts) == 3
-    assert all_hosts[0]["url"] == "https://example.com/z" or all_hosts[0]["url"] == "https://example.com/a"
+    assert [item["url"] for item in all_hosts] == [
+        "https://example.com/a",
+        "https://example.com/z",
+        "https://outside.example/a",
+    ]
