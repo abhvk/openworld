@@ -105,12 +105,17 @@ function appendHighlightedText(parent, value, terms) {
 function renderPinnedTerms(terms, selectedCase) {
   const host = $("pinned-terms");
   host.replaceChildren();
+  const input = $("pinnedword");
   if (!selectedCase) {
-    host.textContent = "Choose an active case to pin words and phrases.";
+    host.textContent = "Choose or create an active case in the left sidebar before pinning words.";
     $("pinword").disabled = true;
+    input.disabled = true;
+    input.placeholder = "Select or create an active case first";
     return;
   }
   $("pinword").disabled = false;
+  input.disabled = false;
+  input.placeholder = "e.g. project name, email, person or keyword";
   if (!terms.length) {
     host.textContent = "No pinned words yet.";
     return;
