@@ -523,8 +523,12 @@ def save_finding_evidence(db, case_id: int, finding_id: int, tool: str, target: 
     digest = hashlib.sha256(raw).hexdigest()
     compressed = gzip.compress(raw, compresslevel=6, mtime=0)
     source_url = safe_source_url(target)
-    source_type = "url_crawl" if tool == "page" else ("http_response" if tool == "headers" else "lookup_result")
-    content_type = "application/json" if tool == "page" else "text/plain; charset=utf-8"
+    source_type = (
+        "url_crawl" if tool == "page" else
+        "http_response" if tool == "headers" else
+        "tls_certificate" if tool == "tls" else "lookup_result"
+    )
+    content_type = "application/json" if tool in {"page", "tls"} else "text/plain; charset=utf-8"
     metadata = {
         "collection_method": f"OpenWorld {tool} module",
         "source_tool": tool,
