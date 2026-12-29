@@ -138,3 +138,71 @@ def test_existing_evidence_target_keys_are_migrated_before_comparison(tmp_path, 
     store.save(case_id, "dns", "example.com", "192.0.2.21")
     changes = store.case(case_id)["changes"]
     assert any(item["change_type"] == "added" and item["item_key"] == "192.0.2.21" for item in changes)
+
+
+def test_incomplete_snapshot_is_skipped_as_a_future_baseline(tmp_path, monkeypatch):
+    store, case_id = make_store(tmp_path, monkeypatch)
+    store.save(case_id, "dns", "example.com", "192.0.2.30")
+    store.save(case_id, "dns", "example.com", "Temporary resolver response without an address")
+    store.save(case_id, "dns", "example.com", "192.0.2.31")
+
+    changes = store.case(case_id)["changes"]
+    assert any(
+        item["change_type"] == "added" and item["item_key"] == "192.0.2.31"
+        for item in changes
+    )
+    assert any(
+        item["change_type"] == "not_observed" and item["item_key"] == "192.0.2.30"
+        for item in changes
+    )
+
+
+def test_tls_collector_returns_verified_certificate_metadata(monkeypatch):
+    import backend as backend_module
+
+    class FakeTlsSocket:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def getpeercert(self, binary_form=False):
+            if binary_form:
+                return b"certificate-der"
+            return {
+                "subject": ((("commonName", "example.com"),),),
+                "issuer": ((("commonName", "Example CA"),),),
+                "serialNumber": "1234",
+                "notBefore": "Jan 1 00:00:00 2026 GMT",
+                "notAfter": "Jan 1 00:00:00 2027 GMT",
+                "subjectAltName": (("DNS", "example.com"),),
+            }
+
+        def version(self):
+            return "TLSv1.3"
+
+        def cipher(self):
+            return ("TLS_AES_256_GCM_SHA384", "TLSv1.3", 256)
+
+    class FakeRawSocket:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class FakeContext:
+        def wrap_socket(self, raw, server_hostname):
+            assert server_hostname == "example.com"
+            return FakeTlsSocket()
+
+    monkeypatch.setattr(backend_module.ssl, "create_default_context", lambda: FakeContext())
+    monkeypatch.setattr(backend_module.socket, "create_connection", lambda address, timeout: FakeRawSocket())
+
+    output = backend_module.Api.tls(object(), "example.com")
+    result = json.loads(output)
+    assert result["verified"] is True
+    assert result["protocol"] == "TLSv1.3"
+    assert result["certificate"]["serial_number"] == "1234"
+    assert len(result["certificate"]["sha256"]) == 64
