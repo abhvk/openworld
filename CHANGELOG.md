@@ -22,6 +22,8 @@
 - Added passive SQLi parameter discovery across page URLs, same-origin links, GET/POST forms, and observed document/XHR/fetch requests.
 - Added name-only JSON and URL-encoded body parameter inventory, sensitive-name exclusions, bounded same-origin filtering, and one-click inspection of neutral GET candidates.
 - Added inventory-only cookie names and custom X-* request-header names; their values are never retained.
+- Added repeat-baseline calibration, dynamic response normalization, status/content-type-aware response comparison, per-parameter similarity metrics and SHA-256 response fingerprints.
+- Suppressed boolean-differential conclusions for unstable or truncated responses and added a baseline/comparison panel to SQLi results.
 - Fixed SQLi URL normalization by using a defined local HTTP(S) normalizer with fragment and length validation.
 
 ## 0.5.0 — Full URL lookup, depth-limited crawl and case watchwords
