@@ -90,13 +90,13 @@ function renderBrowserDiagnostics(snapshot) {
     snapshot.http_status ? "HTTP " + snapshot.http_status : ""
   ].filter(Boolean).join(" · ");
   if (meta) lines.push(meta);
-  notice.textContent = lines.join("\\n");
+  notice.textContent = lines.join("\n");
   notice.hidden = !lines.length;
 
   const detailsLines = [];
   for (const item of (snapshot.request_failures || [])) detailsLines.push("REQUEST FAILED · " + item);
   for (const item of (snapshot.console_errors || [])) detailsLines.push("PAGE ERROR · " + item);
-  $("browser-diagnostic-log").textContent = detailsLines.join("\\n") || "No browser or network errors captured.";
+  $("browser-diagnostic-log").textContent = detailsLines.join("\n") || "No browser or network errors captured.";
   details.hidden = !detailsLines.length;
 }
 
