@@ -8,6 +8,9 @@ from openworld.config import DATA_DIR
 from openworld.case_intelligence import (
     ensure_schema, evidence_detail as read_evidence_detail, entity_detail as read_entity_detail,
     load_case_intelligence, log_event, save_finding_evidence,
+    update_entity_verification, update_relationship_review, set_relationship_active,
+    create_manual_relationship, merge_entities as merge_case_entities,
+    undo_entity_merge as undo_case_entity_merge,
 )
 
 DB = DATA_DIR / "cases.sqlite3"
@@ -265,6 +268,57 @@ class Cases:
             raise ValueError("Select a case and entity.")
         with _database() as db:
             return read_entity_detail(db, case_id, entity_id)
+
+
+    def set_entity_verification(self, case_id, entity_id, status, note=""):
+        case_id = int(case_id or 0)
+        entity_id = int(entity_id or 0)
+        if not case_id or not entity_id:
+            raise ValueError("Select a case and entity.")
+        with _database() as db:
+            return update_entity_verification(db, case_id, entity_id, status, note)
+
+    def set_relationship_verification(self, case_id, relationship_id, status, note=""):
+        case_id = int(case_id or 0)
+        relationship_id = int(relationship_id or 0)
+        if not case_id or not relationship_id:
+            raise ValueError("Select a case and relationship.")
+        with _database() as db:
+            return update_relationship_review(db, case_id, relationship_id, status, note)
+
+    def set_relationship_active(self, case_id, relationship_id, active):
+        case_id = int(case_id or 0)
+        relationship_id = int(relationship_id or 0)
+        if not case_id or not relationship_id:
+            raise ValueError("Select a case and relationship.")
+        with _database() as db:
+            return set_relationship_active(db, case_id, relationship_id, bool(active))
+
+    def create_manual_relationship(self, case_id, source_entity_id, target_entity_id,
+                                   relationship_type, evidence_id, note=""):
+        case_id = int(case_id or 0)
+        if not case_id:
+            raise ValueError("Select an investigation case.")
+        with _database() as db:
+            return create_manual_relationship(
+                db, case_id, source_entity_id, target_entity_id,
+                relationship_type, evidence_id, note,
+            )
+
+    def merge_entities(self, case_id, source_entity_id, target_entity_id):
+        case_id = int(case_id or 0)
+        if not case_id:
+            raise ValueError("Select an investigation case.")
+        with _database() as db:
+            return merge_case_entities(db, case_id, source_entity_id, target_entity_id)
+
+    def undo_entity_merge(self, case_id, merge_id):
+        case_id = int(case_id or 0)
+        merge_id = int(merge_id or 0)
+        if not case_id or not merge_id:
+            raise ValueError("Select a merge history record.")
+        with _database() as db:
+            return undo_case_entity_merge(db, case_id, merge_id)
 
     def export(self, case_id):
         found = query("SELECT name FROM cases WHERE id=?", (case_id,))
