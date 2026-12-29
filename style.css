@@ -433,3 +433,31 @@ button:disabled { opacity: .5; cursor: default; }
 .lookup-page-action span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#aeb8c3; font:10px "Cascadia Code",Consolas,monospace; }
 .lookup-page-action button { padding:5px 8px; font-size:10px; }
 #case-url-table th:nth-child(6) { width:145px; }
+
+
+/* Historical change detection workspace */
+.change-toolbar { display:flex; align-items:flex-end; gap:8px; flex-wrap:wrap; margin:10px 0 12px; }
+.change-toolbar > input[type="search"] { min-width:260px; flex:1 1 320px; }
+.change-toolbar > select { min-width:150px; }
+.change-toolbar > label { display:flex; flex-direction:column; gap:4px; color:#9eabb8; font-size:10px; }
+.change-toolbar input[type="date"] { min-width:130px; }
+.change-table-scroll { max-height:640px; }
+.change-table { min-width:1480px; }
+.change-table th { position:sticky; top:0; z-index:1; }
+.change-table td { vertical-align:top; }
+.change-table .change-value-cell { max-width:240px; min-width:150px; white-space:normal; overflow-wrap:anywhere; color:#aeb8c3; }
+.change-state { font-weight:600; white-space:nowrap; }
+.change-state.added { color:#35d0ba; }
+.change-state.changed { color:#d7b15e; }
+.change-state.not_observed { color:#bd9292; }
+.change-compare { margin:12px 0; padding:12px; border:1px solid #35d0ba; background:#101a20; }
+.change-compare > header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+.change-compare h3 { margin:0; color:#35d0ba; font-size:14px; overflow-wrap:anywhere; }
+.change-compare-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:12px; }
+.change-compare-columns article { min-width:0; border:1px solid #2d3846; background:#0d131a; padding:9px; }
+.change-compare-columns h4 { color:#cbd5df; margin:0 0 5px; font-size:12px; }
+.change-compare-columns pre { max-height:520px; min-height:180px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-size:10px; }
+@media (max-width:760px) {
+  .change-toolbar > select,.change-toolbar > label { flex:1 1 140px; }
+  .change-compare-columns { grid-template-columns:1fr; }
+}
