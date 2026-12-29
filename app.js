@@ -79,7 +79,9 @@ async function run(tool, label) {
   out.textContent = "Waiting for a background worker...";
   cancel.textContent = "Cancel";
   cancel.hidden = true;
-  if (/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/:?#]|$)/i.test(target)) {
+  let canHandoff = false;
+  try { normalizeHandoffUrl(target); canHandoff = true; } catch {}
+  if (canHandoff) {
     const browserButton = document.createElement("button");
     browserButton.type = "button";
     browserButton.textContent = "Open in Browser";
