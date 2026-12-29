@@ -166,17 +166,37 @@ document.querySelectorAll("[data-icon]").forEach(b => b.insertAdjacentHTML("afte
 
 let currentAppView = "lookup";
 let browserReturnView = "lookup";
+let nativeBrowserOpen = false;
+
+window.setNativeBrowserMode = active => {
+  const main = document.querySelector("main");
+  const grip = $("grip");
+  if (main) main.style.display = active ? "none" : "";
+  if (grip) grip.style.display = active ? "none" : "";
+  document.body.classList.toggle("native-browser-mode", Boolean(active));
+};
 
 function show(view, focusId = "") {
   if (view === "browser") {
     if (currentAppView !== "browser") browserReturnView = currentAppView;
+    nativeBrowserOpen = true;
     document.querySelectorAll(".nav").forEach(n =>
       n.classList.toggle("active", n.dataset.view === "browser" && !n.dataset.focus));
     window.pywebview.api.open_browser_workspace().catch(error => {
+      nativeBrowserOpen = false;
       const note = $("casenote");
       if (note) note.textContent = "Could not open native browser: " + error.message;
     });
     return;
+  }
+
+  if (nativeBrowserOpen) {
+    nativeBrowserOpen = false;
+    browserReturnView = view;
+    window.pywebview.api.return_to_app().catch(error => {
+      const note = $("casenote");
+      if (note) note.textContent = "Could not return to workspace: " + error.message;
+    });
   }
 
   currentAppView = view;
@@ -201,7 +221,11 @@ function show(view, focusId = "") {
   if (view === "update") checkVersion();
 }
 
-window.returnFromNativeBrowser = () => show(browserReturnView || "lookup");
+window.returnFromNativeBrowser = () => {
+  nativeBrowserOpen = false;
+  window.setNativeBrowserMode(false);
+  show(browserReturnView || "lookup");
+};
 document.querySelectorAll(".nav").forEach(n => n.onclick = () => show(n.dataset.view, n.dataset.focus || ""));
 
 async function loadNeeds() {
