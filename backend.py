@@ -15,6 +15,7 @@ from openworld.jobs import JobManager
 from openworld.services.intelligence import ip_rdap
 from openworld.services.validation import clean_target
 from openworld.services.sqli import redact_url as redact_sqli_url, scan_sql_injection, validate_scan_url
+from openworld.services.url_crawler import crawl_site, normalize_http_url, parse_lookup_input
 
 DATA = Path(__file__).resolve().parent.parent
 REPO = "abhvk/openworld"
@@ -36,6 +37,9 @@ class Api(Cases):
             return ""
         if tool == "sqli":
             result = scan_sql_injection(target, cancelled, report=report)
+        elif tool == "page":
+            terms = self.pinned_terms(case_id) if case_id else []
+            result = crawl_site(target, cancelled, report=report, pinned_terms=terms)
         else:
             result = self.command(tool, target) if tool in COMMANDS else getattr(self, tool)(target)
         if cancelled.is_set():
@@ -48,9 +52,11 @@ class Api(Cases):
     def submit_job(self, tool, target, case_id=0):
         if tool not in JOB_TOOLS:
             raise ValueError("This lookup tool is not available.")
-        target = clean(target)
+        parts = parse_lookup_input(target)
+        host = parts["host"]
+        target = parts["url"] if tool in ("page", "headers") else host
         try:
-            ipaddress.ip_address(target)
+            ipaddress.ip_address(host)
             is_ip = True
         except ValueError:
             is_ip = False
@@ -99,23 +105,10 @@ class Api(Cases):
         return ip_rdap(clean(target))
 
     def headers(self, target):
-        request = urllib.request.Request(f"https://{clean(target)}", headers={"User-Agent": "OpenWorld/0.3"})
+        url = normalize_http_url(target)
+        request = urllib.request.Request(url, headers={"User-Agent": "OpenWorld/0.5"})
         with urllib.request.urlopen(request, timeout=25) as response:
             return f"status: {response.status}\nfinal URL: {response.url}\n{response.headers}"
-
-    def page(self, target):
-        from playwright.sync_api import sync_playwright
-        browser = None
-        try:
-            with sync_playwright() as p:
-                browser = p.chromium.launch(channel="msedge")
-                tab = browser.new_page()
-                tab.goto(f"https://{clean(target)}", wait_until="domcontentloaded", timeout=30000)
-                links = tab.eval_on_selector_all("a[href]", "a => a.map(x => x.href)")
-                return f"title: {tab.title()}\nfinal URL: {tab.url}\n\n" + "\n".join(sorted(set(links))[:150])
-        finally:
-            if browser:
-                browser.close()
 
     def command(self, name, target):
         if name not in COMMANDS:
@@ -133,13 +126,8 @@ class Api(Cases):
                 return metadata.version(name)
             except metadata.PackageNotFoundError:
                 return None
-        edge_paths = (Path(os.environ.get(v, "")) / "Microsoft/Edge/Application/msedge.exe"
-                      for v in ("PROGRAMFILES(X86)", "PROGRAMFILES"))
-        edge = next((str(p) for p in edge_paths if p.exists()), None)
         rows = [
             ("pywebview", "Desktop application", library("pywebview"), "python -m pip install pywebview"),
-            ("playwright", "Browser-based page inspection", library("playwright"), "python -m pip install playwright"),
-            ("Microsoft Edge", "Page inspection browser", edge, "winget install Microsoft.Edge"),
             ("FFmpeg", "Optional media tooling", shutil.which("ffmpeg"), "winget install Gyan.FFmpeg"),
         ]
         rows += [(n, "Windows network utility", shutil.which(n), "") for n in ("ping", "nslookup", "tracert")]

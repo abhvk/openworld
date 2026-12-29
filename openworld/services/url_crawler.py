@@ -35,7 +35,12 @@ def normalize_http_url(value: str) -> str:
     if raw.startswith("//"):
         raw = "https:" + raw
     elif "://" not in raw:
-        raw = "https://" + raw
+        try:
+            bare_host = clean_target(raw)
+            authority = f"[{bare_host}]" if ":" in bare_host else bare_host
+            raw = "https://" + authority
+        except ValueError:
+            raw = "https://" + raw
     try:
         parsed = urlsplit(raw)
         port = parsed.port
