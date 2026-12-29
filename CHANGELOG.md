@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Durable evidence vault and case entity intelligence
+
+- Moved case records to the per-user application-data directory and added a one-time integrity-checked legacy database migration.
+- Updated the Windows launcher to preserve the old in-install case database before replacing application files.
+- Added compressed evidence snapshots with stable case references, source metadata, collection timestamps and SHA-256 verification.
+- Added automatic indexing for domains, IPs, URLs and email addresses, plus evidence-linked relationship records.
+- Added a case activity log and expanded HTML case exports with evidence, entities and relationship tables.
+
 ## 0.5.0 — Full URL lookup, depth-limited crawl and case watchwords
 
 - Lookup accepts a complete HTTP(S) URL and routes its hostname to DNS/RDAP/domain checks while preserving path and query for HTTP tools.
