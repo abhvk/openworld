@@ -624,14 +624,16 @@ $("intel-graph-zoom-out").onclick = () => setIntelGraphZoom(intelGraphZoom - 0.1
 $("intel-graph-zoom-reset").onclick = () => setIntelGraphZoom(1);
 
 function setIntelView(mode) {
-  const selected = ["entities", "relationships", "graph"].includes(mode) ? mode : "entities";
+  const selected = ["entities", "relationships", "graph", "duplicates"].includes(mode) ? mode : "entities";
   $("intel-entities-panel").hidden = selected !== "entities";
   $("intel-relationships-panel").hidden = selected !== "relationships";
   $("intel-graph-panel").hidden = selected !== "graph";
+  $("intel-duplicates-panel").hidden = selected !== "duplicates";
   document.querySelectorAll("[data-intel-view]").forEach(button =>
     button.classList.toggle("selected", button.dataset.intelView === selected)
   );
   if (selected === "graph") renderIntelGraph();
+  if (selected === "duplicates") renderIntelDuplicates();
 }
 document.querySelectorAll("[data-intel-view]").forEach(button =>
   button.addEventListener("click", () => setIntelView(button.dataset.intelView))
@@ -658,11 +660,14 @@ function renderIntelTables() {
   const queryText = ($("intel-search").value || "").trim().toLocaleLowerCase();
   const entityType = $("intel-entity-type").value;
   const relationType = $("intel-relation-type").value;
+  const verificationStatus = $("intel-verification-status").value;
 
-  $("intel-kpi-entities").textContent = entities.length.toLocaleString();
-  $("intel-kpi-relationships").textContent = relationships.length.toLocaleString();
+  $("intel-kpi-entities").textContent = Number(data.active_entity_count ?? entities.filter(item => !item.merged_into_id).length).toLocaleString();
+  $("intel-kpi-relationships").textContent = Number(data.relationship_count ?? relationships.filter(item => Number(item.is_active) === 1).length).toLocaleString();
   $("intel-kpi-evidence").textContent = (data.evidence || []).length.toLocaleString();
-  $("intel-kpi-types").textContent = new Set(entities.map(item => item.entity_type)).size.toLocaleString();
+  $("intel-kpi-types").textContent = new Set(entities.filter(item => !item.merged_into_id).map(item => item.entity_type)).size.toLocaleString();
+  $("intel-kpi-verified").textContent = Number(data.verified_entity_count || 0).toLocaleString();
+  $("intel-kpi-disputed").textContent = Number(data.disputed_entity_count || 0).toLocaleString();
 
   const relationChoices = [...new Set(relationships.map(item => item.relationship_type))].sort();
   const priorRelation = relationType;
@@ -676,21 +681,32 @@ function renderIntelTables() {
   const visibleEntities = entities.filter(item => {
     const matchesQuery = !queryText ||
       (item.entity_type + " " + item.value).toLocaleLowerCase().includes(queryText);
-    return matchesQuery && (!entityType || item.entity_type === entityType);
+    const matchesStatus = !verificationStatus ||
+      (verificationStatus === "merged" ? Boolean(item.merged_into_id) :
+        !item.merged_into_id && item.verification_status === verificationStatus);
+    return matchesQuery && (!entityType || item.entity_type === entityType) && matchesStatus;
   });
   $("intel-entity-summary").textContent =
-    visibleEntities.length + " of " + entities.length + " entities · sorted by type and value";
+    visibleEntities.length + " of " + entities.length + " records · " +
+    Number(data.unverified_entity_count || 0) + " unverified · " +
+    Number(data.disputed_entity_count || 0) + " disputed";
   $("intel-entity-rows").replaceChildren();
   if (!visibleEntities.length) {
     const row = document.createElement("tr");
     appendCell(row, entities.length ? "No entities match the current filters." : "No entities indexed. Run a lookup or crawl and save the result to the active case.", "table-empty");
-    row.firstChild.colSpan = 8;
+    row.firstChild.colSpan = 9;
     $("intel-entity-rows").append(row);
   } else {
     visibleEntities.forEach(item => {
       const row = document.createElement("tr");
       appendCell(row, String(item.entity_type || "").toUpperCase());
-      appendCell(row, item.value, "case-url-cell");
+      appendCell(row, item.value + (item.merged_into_value ? " · merged into " + item.merged_into_value : ""), "case-url-cell");
+      const statusCell = appendCell(
+        row,
+        item.merged_into_id ? "MERGED" : String(item.verification_status || "unverified").toUpperCase(),
+        "review-state " + (item.merged_into_id ? "merged" : item.verification_status || "unverified")
+      );
+      statusCell.title = item.verification_note || (item.verification_updated_at ? "Reviewed " + item.verification_updated_at : "Not yet reviewed");
       appendCell(row, item.observations, "mono");
       appendCell(row, item.evidence_count || 0, "mono");
       appendCell(row, item.relationship_count || 0, "mono");
@@ -698,10 +714,14 @@ function renderIntelTables() {
       appendCell(row, item.last_seen);
       const actions = document.createElement("td");
       actions.append(intelActionButton("Details", () => inspectIntelEntity(item.id)));
-      actions.append(intelActionButton("Graph", () => {
-        selectedIntelEntityId = Number(item.id);
-        setIntelView("graph");
-      }));
+      if (!item.merged_into_id) {
+        actions.append(intelActionButton("Confirm", () => saveEntityVerification(item.id, "confirmed", item.verification_note || "")));
+        actions.append(intelActionButton("Dispute", () => saveEntityVerification(item.id, "disputed", item.verification_note || "")));
+        actions.append(intelActionButton("Graph", () => {
+          selectedIntelEntityId = Number(item.id);
+          setIntelView("graph");
+        }));
+      }
       if (item.entity_type === "url" || item.entity_type === "domain") {
         actions.append(intelActionButton("Browser", () => window.openBrowserUrl(item.value)));
         actions.append(intelActionButton("SQLi", () => window.openSqliUrl(item.value)));
@@ -713,7 +733,8 @@ function renderIntelTables() {
 
   const visibleRelationships = relationships.filter(item => {
     const text = [item.source_type, item.source_value, item.relationship_type,
-      item.target_type, item.target_value, "OW-E" + item.evidence_id].join(" ").toLocaleLowerCase();
+      item.target_type, item.target_value, item.verification_status,
+      item.origin, "OW-E" + item.evidence_id].join(" ").toLocaleLowerCase();
     return (!queryText || text.includes(queryText)) &&
       (!activeRelation || item.relationship_type === activeRelation);
   });
@@ -723,7 +744,7 @@ function renderIntelTables() {
   if (!visibleRelationships.length) {
     const row = document.createElement("tr");
     appendCell(row, relationships.length ? "No relationships match the current filters." : "No evidence-backed relationships are indexed yet.", "table-empty");
-    row.firstChild.colSpan = 7;
+    row.firstChild.colSpan = 9;
     $("intel-relationship-rows").append(row);
   } else {
     visibleRelationships.forEach(item => {
@@ -733,14 +754,25 @@ function renderIntelTables() {
       appendCell(row, item.target_type + " · " + item.target_value, "case-url-cell");
       appendCell(row, "OW-E" + item.evidence_id, "mono");
       appendCell(row, Math.round(Number(item.confidence) * 100) + "%", "mono");
+      appendCell(row, String(item.verification_status || "unverified").toUpperCase(),
+        "review-state " + (item.verification_status || "unverified"));
+      appendCell(row, item.origin === "manual" ? "MANUAL" : "INFERRED", "mono");
       appendCell(row, item.created_at || "—");
       const action = document.createElement("td");
       action.append(intelActionButton("Inspect evidence", () => intelOpenEvidence(item.evidence_id)));
+      if (Number(item.is_active) === 1) {
+        action.append(intelActionButton("Confirm", () => saveRelationshipVerification(item.id, "confirmed", item.verification_note || "")));
+        action.append(intelActionButton("Dispute", () => saveRelationshipVerification(item.id, "disputed", item.verification_note || "")));
+        action.append(intelActionButton("Remove", () => setRelationshipActive(item.id, false)));
+      } else {
+        action.append(intelActionButton("Restore", () => setRelationshipActive(item.id, true)));
+      }
       row.append(action);
       $("intel-relationship-rows").append(row);
     });
   }
   if (!$("intel-graph-panel").hidden) renderIntelGraph();
+  renderIntelDuplicates();
 }
 
 function addIntelGraphNode(svg, item, x, y, width, height, selected = false) {
@@ -769,8 +801,8 @@ function addIntelGraphNode(svg, item, x, y, width, height, selected = false) {
 function renderIntelGraph() {
   if (!currentIntelData) return;
   const entities = currentIntelData.entities || [];
-  const relationships = currentIntelData.relationships || [];
-  const selected = entities.find(item => Number(item.id) === Number(selectedIntelEntityId)) ||
+  const relationships = (currentIntelData.relationships || []).filter(item => Number(item.is_active) === 1);
+  const selected = entities.find(item => Number(item.id) === Number(selectedIntelEntityId) && !item.merged_into_id) ||
     entities.find(item => Number(item.relationship_count) > 0) || entities[0];
   const svg = $("intel-graph");
   svg.replaceChildren();
@@ -889,6 +921,7 @@ $("intel-detail-close").onclick = () => { $("intel-detail-panel").hidden = true;
 $("intel-search").addEventListener("input", renderIntelTables);
 $("intel-entity-type").addEventListener("change", renderIntelTables);
 $("intel-relation-type").addEventListener("change", renderIntelTables);
+$("intel-verification-status").addEventListener("change", renderIntelTables);
 
 async function loadEntityIntelligence() {
   const id = caseId();
