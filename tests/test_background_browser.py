@@ -80,6 +80,48 @@ def test_open_external_url_uses_only_validated_http_urls(monkeypatch):
 
 
 
+
+def test_api_shutdown_terminates_registered_command_children():
+    import threading
+
+    class Child:
+        def __init__(self):
+            self.terminated = False
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            self.terminated = True
+
+    class Jobs:
+        def close(self):
+            pass
+
+    class Browser:
+        def shutdown(self):
+            pass
+
+    child = Child()
+    api = object.__new__(backend.Api)
+    api._closing = False
+    api._child_lock = threading.RLock()
+    api._child_processes = {123: child}
+    api.jobs = Jobs()
+    api.browser = Browser()
+
+    api.shutdown()
+
+    assert api._closing is True
+    assert child.terminated is True
+
+
 def test_command_terminates_its_own_child_when_cancelled(monkeypatch):
     from threading import Event
     import subprocess
@@ -89,6 +131,7 @@ def test_command_terminates_its_own_child_when_cancelled(monkeypatch):
 
     class FakeProcess:
         returncode = -15
+        pid = 123
 
         def __init__(self, *args, **kwargs):
             pass
