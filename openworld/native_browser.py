@@ -327,9 +327,25 @@ class NativeBrowserWidget(QWidget):
         self.state_path = DATA_DIR / "browser-state.json"
         self.state = self._load_state()
         self.settings = dict(BROWSER_SETTINGS_DEFAULTS)
-        self.settings.update(self.state.get("settings") or {})
+        saved_settings = self.state.get("settings")
+        if isinstance(saved_settings, dict):
+            self.settings.update(saved_settings)
         if self.settings.get("search_engine") not in SEARCH_ENGINES:
             self.settings["search_engine"] = "DuckDuckGo"
+        self.settings["same_host_only"] = bool(self.settings.get("same_host_only", True))
+        self.settings["parallel_link_search"] = bool(self.settings.get("parallel_link_search", False))
+        try:
+            max_pages = int(self.settings.get("max_link_pages", 100))
+        except (TypeError, ValueError):
+            max_pages = 100
+        self.settings["max_link_pages"] = max_pages if max_pages in {50, 100, 250, 500} else 100
+        try:
+            concurrency = int(self.settings.get("link_concurrency", 4))
+        except (TypeError, ValueError):
+            concurrency = 4
+        self.settings["link_concurrency"] = concurrency if concurrency in {2, 3, 4, 6, 8} else 4
+        if self.settings.get("link_sort") not in {"Page order", "URL A–Z", "Host A–Z", "Shortest URL"}:
+            self.settings["link_sort"] = "Page order"
         self.bookmarks = self.state.get("bookmarks", [])
         self.history = self.state.get("history", [])
         self.pinned_terms = []
@@ -574,8 +590,8 @@ class NativeBrowserWidget(QWidget):
 
         link_search_row = QHBoxLayout()
         self.link_search_input = QLineEdit()
-        self.link_search_input.setPlaceholderText("Search text across this page's links")
-        self.link_search_button = QPushButton("Search linked pages")
+        self.link_search_input.setPlaceholderText("Search linked pages for text")
+        self.link_search_button = QPushButton("Search links")
         self.link_search_stop = QToolButton(); self.link_search_stop.setText("×")
         self.link_search_stop.setToolTip("Stop linked-page search")
         link_search_row.addWidget(self.link_search_input, 1)
@@ -590,6 +606,7 @@ class NativeBrowserWidget(QWidget):
         self.case_tabs = QTabWidget()
         self.pinned_list = QListWidget(); self.linked_list = QListWidget()
         self.page_links_list = QListWidget(); self.link_search_list = QListWidget()
+        self.link_search_list.setWordWrap(True)
         self.case_tabs.addTab(self.pinned_list, "Pinned")
         self.case_tabs.addTab(self.linked_list, "Case URLs")
         self.case_tabs.addTab(self.page_links_list, "Page links")
