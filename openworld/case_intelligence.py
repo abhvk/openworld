@@ -1061,10 +1061,28 @@ def _ensure_entity(db, case_id: int, entity_type: str, value: str, observed_at: 
         (case_id, entity_type, value, normalized, observed_at, observed_at),
     )
     row = db.execute(
-        "SELECT id FROM entities WHERE case_id=? AND entity_type=? AND normalized_value=?",
+        "SELECT id,merged_into_id FROM entities WHERE case_id=? AND entity_type=? AND normalized_value=?",
         (case_id, entity_type, normalized),
     ).fetchone()
-    return int(row[0]) if row else None
+    if not row:
+        return None
+    entity_id = int(row["id"])
+    if row["merged_into_id"]:
+        canonical_id = int(row["merged_into_id"])
+        db.execute(
+            """
+            UPDATE entities SET last_seen=?,observations=observations+1
+            WHERE case_id=? AND id=? AND merged_into_id IS NULL
+            """,
+            (observed_at, case_id, canonical_id),
+        )
+        canonical = db.execute(
+            "SELECT id FROM entities WHERE case_id=? AND id=? AND merged_into_id IS NULL",
+            (case_id, canonical_id),
+        ).fetchone()
+        if canonical:
+            return int(canonical["id"])
+    return entity_id
 
 
 def _page_payload(output: str):
