@@ -71,13 +71,26 @@ async function run(tool, label) {
   const status = document.createElement("span");
   const out = document.createElement("pre");
   const cancel = document.createElement("button");
+  const actions = document.createElement("div");
+  actions.className = "tools lookup-result-actions";
   title.textContent = label + ": " + target + " (" + new Date().toLocaleString() + ")";
   status.textContent = "Queued";
   status.className = "job-status";
   out.textContent = "Waiting for a background worker...";
   cancel.textContent = "Cancel";
   cancel.hidden = true;
-  card.append(title, status, cancel, out);
+  if (/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/:?#]|$)/i.test(target)) {
+    const browserButton = document.createElement("button");
+    browserButton.type = "button";
+    browserButton.textContent = "Open in Browser";
+    browserButton.onclick = () => window.openBrowserUrl(target);
+    const sqliButton = document.createElement("button");
+    sqliButton.type = "button";
+    sqliButton.textContent = "Open in SQLi";
+    sqliButton.onclick = () => window.openSqliUrl(target);
+    actions.append(browserButton, sqliButton);
+  }
+  card.append(title, status, cancel, out, actions);
   $("results").prepend(card);
   try {
     const job = await window.pywebview.api.submit_job(tool, target, Number($("case").value) || 0);
@@ -108,6 +121,27 @@ async function run(tool, label) {
               rows.join("\n\n"),
               crawl.limitations || ""
             ].filter(Boolean).join("\n\n");
+            const pageActions = document.createElement("div");
+            pageActions.className = "lookup-page-actions";
+            (crawl.pages || []).slice(0, 40).forEach(page => {
+              if (!/^https?:\/\//i.test(String(page.url || ""))) return;
+              const item = document.createElement("div");
+              item.className = "lookup-page-action";
+              const address = document.createElement("span");
+              address.textContent = page.url;
+              address.title = page.url;
+              const browserButton = document.createElement("button");
+              browserButton.type = "button";
+              browserButton.textContent = "Browser";
+              browserButton.onclick = () => window.openBrowserUrl(page.url);
+              const sqliButton = document.createElement("button");
+              sqliButton.type = "button";
+              sqliButton.textContent = "SQLi";
+              sqliButton.onclick = () => window.openSqliUrl(page.url);
+              item.append(address, browserButton, sqliButton);
+              pageActions.append(item);
+            });
+            if (pageActions.childElementCount) card.append(pageActions);
           } catch {
             out.textContent = current.output || "(No output)";
           }
@@ -226,6 +260,58 @@ window.returnFromNativeBrowser = () => {
   window.setNativeBrowserMode(false);
   show(browserReturnView || "lookup");
 };
+
+function normalizeHandoffUrl(raw) {
+  const value = String(raw || "").trim();
+  if (!value) return "";
+  const candidate = value.startsWith("//") ? "https:" + value :
+    (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : "https://" + value);
+  const url = new URL(candidate);
+  if (!["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password) {
+    throw new Error("Enter a valid HTTP(S) URL without embedded credentials.");
+  }
+  return url.href;
+}
+
+window.openBrowserUrl = raw => {
+  let url;
+  try { url = normalizeHandoffUrl(raw); }
+  catch (error) { $("target").focus(); $("casenote").textContent = error.message; return; }
+  if (!nativeBrowserOpen) browserReturnView = currentAppView;
+  nativeBrowserOpen = true;
+  document.querySelectorAll(".nav").forEach(n =>
+    n.classList.toggle("active", n.dataset.view === "browser" && !n.dataset.focus));
+  window.pywebview.api.open_browser_url(url).catch(error => {
+    nativeBrowserOpen = false;
+    $("casenote").textContent = "Could not open Chromium Browser: " + error.message;
+  });
+};
+
+window.openSqliUrl = raw => {
+  let url;
+  try { url = normalizeHandoffUrl(raw); }
+  catch (error) { $("sqli-job-status").textContent = error.message; return; }
+  $("sqli-url").value = url;
+  if (typeof updateSqliControls === "function") updateSqliControls();
+  show("sqli");
+};
+
+window.prepareBrowserHandoff = (destination, rawUrl) => {
+  const destinationView = destination === "sqli" ? "sqli" : "lookup";
+  const url = String(rawUrl || "").trim();
+  browserReturnView = destinationView;
+  if (destinationView === "sqli") {
+    $("sqli-url").value = url;
+    if (typeof updateSqliControls === "function") updateSqliControls();
+  } else {
+    $("target").value = url;
+    updateLookupBreakdown();
+  }
+};
+
+$("lookup-open-browser").onclick = () => window.openBrowserUrl($("target").value);
+$("lookup-open-sqli").onclick = () => window.openSqliUrl($("target").value);
+
 document.querySelectorAll(".nav").forEach(n => n.onclick = () => show(n.dataset.view, n.dataset.focus || ""));
 
 async function loadNeeds() {
