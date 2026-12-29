@@ -57,8 +57,20 @@
       </div>
       <div id="pinned-terms" class="pinned-terms"></div>
     </section>
+    <div class="map-toolbar">
+      <p id="map-summary" aria-live="polite">No case map data loaded.</p>
+      <div class="map-filters">
+        <label class="map-search">Find URL or page title
+          <input id="map-search" type="search" placeholder="Filter this case map...">
+        </label>
+        <label class="map-check"><input id="map-matches-only" type="checkbox"> Pinned matches only</label>
+        <button id="map-reset" type="button">Reset filters</button>
+      </div>
+    </div>
     <div class="map-legend"><span class="legend-node"></span> Crawled URL <span class="legend-match"></span> Pinned-word match</div>
-    <svg id="map" viewBox="0 0 1100 760"></svg>
+    <div id="map-viewport" tabindex="0" aria-label="Scrollable case relationship map">
+      <svg id="map" viewBox="0 0 1100 760" role="img" aria-label="Case relationship map"></svg>
+    </div>
     <div id="findings"></div>
     <div id="case-pages"></div>
   </div>
@@ -103,7 +115,7 @@
   <div id="update" class="view" hidden>
     <header><h2>New version</h2><button id="check" data-icon="refresh">Check for updates</button></header>
     <pre id="info"></pre>
-    <button id="apply" data-icon="download" hidden>Update and restart</button>
+    <button id="apply" data-icon="download" hidden>Update now</button>
   </div>
 </main>
 <script src="app.js"></script>
