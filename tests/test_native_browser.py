@@ -99,3 +99,30 @@ def test_browser_search_settings_have_bounded_defaults():
     assert BROWSER_SETTINGS_DEFAULTS["max_link_pages"] == 100
     assert 1 <= BROWSER_SETTINGS_DEFAULTS["link_concurrency"] <= 8
     assert {"Google", "DuckDuckGo", "Bing", "Brave", "Startpage"} <= set(SEARCH_ENGINES)
+
+
+def test_link_filters_and_sorting_apply_to_visible_page_links():
+    from openworld.native_browser import filter_sort_browser_links
+
+    links = [
+        {"url": "https://example.com/z", "display": "Z"},
+        {"url": "https://outside.example/a", "display": "External"},
+        {"url": "https://example.com/a", "display": "A"},
+    ]
+    filtered = filter_sort_browser_links(
+        links,
+        "https://example.com/home",
+        {"same_host_only": True, "link_sort": "URL A–Z"},
+    )
+    assert [item["url"] for item in filtered] == [
+        "https://example.com/a",
+        "https://example.com/z",
+    ]
+
+    all_hosts = filter_sort_browser_links(
+        links,
+        "https://example.com/home",
+        {"same_host_only": False, "link_sort": "Host A–Z"},
+    )
+    assert len(all_hosts) == 3
+    assert all_hosts[0]["url"] == "https://example.com/z" or all_hosts[0]["url"] == "https://example.com/a"
