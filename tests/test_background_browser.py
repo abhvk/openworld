@@ -154,3 +154,28 @@ def test_playwright_inventory_only_marks_safe_same_origin_get_inputs():
     assert analysis["forms_detail"][1]["safe_get_candidate"] is False
     assert analysis["forms_detail"][1]["fields"][0]["testable"] is False
     assert analysis["fields"][0]["testable"] is False
+
+    action_token = {
+        "url": "https://example.com/search",
+        "counts": {},
+        "forms_detail": [{
+            "index": 0,
+            "method": "GET",
+            "action": "https://example.com/search?csrf_token=private",
+            "fields": [{
+                "field_index": 0,
+                "name": "q",
+                "type": "search",
+                "visible": True,
+                "disabled": False,
+            }],
+            "required_hidden_count": 0,
+        }],
+        "fields": [],
+    }
+    browser._annotate_candidates(action_token)
+    form = action_token["forms_detail"][0]
+    assert form["sensitive_action"] is True
+    assert form["safe_get_candidate"] is False
+    assert "redacted" in form["action_display"]
+    assert "private" not in form["action_display"]
