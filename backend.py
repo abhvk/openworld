@@ -385,6 +385,7 @@ class Api(Cases):
                 return None
         rows = [
             ("pywebview", "Desktop application", library("pywebview"), "python -m pip install pywebview"),
+            ("playwright", "Isolated Chromium browser and form inspection", library("playwright"), "python -m pip install playwright && python -m playwright install chromium"),
             ("FFmpeg", "Optional media tooling", shutil.which("ffmpeg"), "winget install Gyan.FFmpeg"),
         ]
         rows += [(n, "Windows network utility", shutil.which(n), "") for n in ("ping", "nslookup", "tracert")]
