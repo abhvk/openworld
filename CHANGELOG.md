@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 — Full URL lookup, depth-limited crawl and case watchwords
+
+- Lookup accepts a complete HTTP(S) URL and routes its hostname to DNS/RDAP/domain checks while preserving path and query for HTTP tools.
+- Replaced single-page browser inspection with a bounded same-origin crawler (maximum depth 3, 40 pages, GET-only).
+- Added persistent case-level pinned words and phrases, including retroactive matching against saved page HTML and extracted text.
+- Added highlighted page-source results and matched URL nodes on the case relationship map.
+- Removed the no-longer-needed Playwright and Edge requirements for URL crawling.
+
 ## 0.4.0 — Authorized SQL injection indicator testing
 
 - Added a native SQLi Tester for one explicitly authorized HTTP(S) GET endpoint.

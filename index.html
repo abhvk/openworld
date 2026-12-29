@@ -26,7 +26,9 @@
 <div id="grip" title="Drag to resize"></div>
 <main>
   <div id="lookup" class="view">
-    <input id="target" placeholder="Domain or IP, like example.com" autofocus>
+    <input id="target" placeholder="Domain, IP or full URL — e.g. https://site.example/item?id=10&amp;page=2" autofocus>
+    <div id="url-breakdown" class="url-breakdown" hidden></div>
+    <p class="lookup-note">The full path and query string are preserved for HTTP lookups and case records. Avoid URLs containing passwords, session IDs, API keys or one-time tokens.</p>
     <div class="tools">
       <button id="all" data-icon="refresh">Run all</button>
       <button data-tool="subdomains" data-icon="route">Subdomains</button>
@@ -35,7 +37,7 @@
       <button data-tool="whois" data-icon="user">WHOIS</button>
       <button data-tool="ip" data-icon="globe">IP RDAP</button>
       <button data-tool="headers" data-icon="file">HTTP headers</button>
-      <button data-tool="page" data-icon="link">Page links</button>
+      <button data-tool="page" data-icon="link">URL crawl · 3 levels</button>
       <button data-tool="ping" data-icon="pulse">Ping</button>
       <button data-tool="nslookup" data-icon="search">NSLookup</button>
       <button data-tool="tracert" data-icon="route">Traceroute</button>
@@ -45,8 +47,19 @@
   <div id="cases" class="view" hidden>
     <header><h2>Case map</h2><button id="export" data-icon="download">Export report</button></header>
     <p id="casenote"></p>
-    <svg id="map" viewBox="0 0 900 640"></svg>
+    <section class="case-watchwords">
+      <strong>Pinned words / phrases</strong>
+      <p>Pin case-specific words or phrases. OpenWorld checks them against the HTML and extracted text from every crawled page, including pages collected earlier.</p>
+      <div class="tools">
+        <input id="pinnedword" maxlength="80" placeholder="e.g. project name, email, person or keyword">
+        <button id="pinword" data-icon="file">Pin word</button>
+      </div>
+      <div id="pinned-terms" class="pinned-terms"></div>
+    </section>
+    <div class="map-legend"><span class="legend-node"></span> Crawled URL <span class="legend-match"></span> Pinned-word match</div>
+    <svg id="map" viewBox="0 0 1100 760"></svg>
     <div id="findings"></div>
+    <div id="case-pages"></div>
   </div>
   <div id="wifi" class="view" hidden>
     <header><h2>Networks · Wi-Fi workstation</h2><button id="scan" data-icon="refresh">Refresh</button></header>
