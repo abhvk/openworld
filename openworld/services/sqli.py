@@ -16,6 +16,10 @@ from openworld.services.validation import clean_target
 MAX_URL_LENGTH = 2048
 MAX_PARAMETERS = 5
 MAX_RESPONSE_BYTES = 512 * 1024
+_SENSITIVE_PARAMETER = re.compile(
+    r"(?:csrf|xsrf|nonce|token|session|password|passwd|secret|authorization|(?:^|[_-])auth(?:$|[_-])|api.?key|cookie|captcha|signature)",
+    re.I,
+)
 REQUEST_TIMEOUT = 7
 
 _ERROR_PATTERNS = (
@@ -154,8 +158,16 @@ def scan_sql_injection(
     parsed = urlsplit(url)
     parameters = parse_qsl(parsed.query, keep_blank_values=True)
     if parameter_indexes is None:
-        test_indices = list(range(min(len(parameters), MAX_PARAMETERS)))
+        test_indices = [
+            index for index, (name, _) in enumerate(parameters)
+            if not _SENSITIVE_PARAMETER.search(name)
+        ][:MAX_PARAMETERS]
+        skipped = [
+            re.sub(r"[^A-Za-z0-9_.-]", "_", name)[:64]
+            for name, _ in parameters if _SENSITIVE_PARAMETER.search(name)
+        ]
     else:
+        skipped = []
         test_indices = []
         for raw_index in parameter_indexes:
             index = int(raw_index)
@@ -168,9 +180,17 @@ def scan_sql_injection(
 
     emit("Sending baseline GET request (no cookies or authentication headers).", 4)
     baseline = fetch(url, cancelled)
+    emit(
+        f"Baseline GET returned HTTP {baseline['status']} · {len(baseline['body'])} response characters.",
+        7,
+    )
     baseline_errors = _error_signatures(baseline["body"])
     findings = []
     observations = []
+    if skipped:
+        observations.append(
+            "Sensitive parameter names were excluded from probes: " + ", ".join(skipped[:5]) + "."
+        )
     tested = len(test_indices)
     completed = 0
     emit(f"Baseline received HTTP {baseline['status']}. Testing {tested} selected parameter(s).", 8)
@@ -193,6 +213,8 @@ def scan_sql_injection(
         except Exception as exc:
             observations.append(f"{safe_name}: quote variation could not be completed ({type(exc).__name__}).")
         if quote_response:
+            emit(f"{safe_name}: quote variation returned HTTP {quote_response['status']}.",
+                 12 + int(78 * ordinal / max(1, tested)))
             new_errors = _error_signatures(quote_response["body"]) - baseline_errors
             if new_errors:
                 db_name = ", ".join(sorted(new_errors))
@@ -219,7 +241,13 @@ def scan_sql_injection(
             false_value = value + "' AND '1'='2"
         try:
             true_response = fetch(_replace_parameter(url, index, true_value), cancelled)
+            emit(f"{safe_name}: true-condition variation returned HTTP {true_response['status']}.",
+                 14 + int(78 * ordinal / max(1, tested)))
+            if cancelled.is_set():
+                break
             false_response = fetch(_replace_parameter(url, index, false_value), cancelled)
+            emit(f"{safe_name}: false-condition variation returned HTTP {false_response['status']}.",
+                 16 + int(78 * ordinal / max(1, tested)))
         except Exception as exc:
             observations.append(f"{safe_name}: boolean comparison could not be completed ({type(exc).__name__}).")
             completed += 1
