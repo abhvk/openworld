@@ -8,14 +8,14 @@ from launcher import find_app_root, is_valid_app, should_skip_update
 def write_project_files(folder: Path):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "main.py").write_text("print('OpenWorld')", encoding="utf-8")
-    (folder / "index.html").write_text("<html></html>", encoding="utf-8")
+    (folder / "app_shell.html").write_text("<html></html>", encoding="utf-8")
 
 
-def test_valid_app_requires_both_startup_files(tmp_path):
+def test_valid_app_requires_main_and_application_shell(tmp_path):
     write_project_files(tmp_path)
 
     assert is_valid_app(tmp_path)
-    (tmp_path / "index.html").unlink()
+    (tmp_path / "app_shell.html").unlink()
     assert not is_valid_app(tmp_path)
 
 
