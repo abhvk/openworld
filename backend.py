@@ -74,3 +74,28 @@ class Api:
         import webview
         (DATA / "update.flag").touch()
         webview.windows[0].destroy()
+
+    def wifi(self):
+        done = subprocess.run(["netsh", "wlan", "show", "networks", "mode=bssid"], capture_output=True,
+                              encoding="oem", errors="replace", timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        if done.returncode:
+            raise RuntimeError(done.stdout.strip() or "Wi-Fi scan failed")
+        return parse_wifi(done.stdout)
+
+
+def parse_wifi(text):
+    rows, name, security, row = [], "", "", None
+    for line in text.splitlines():
+        key, _, value = (part.strip() for part in line.partition(":"))
+        if re.fullmatch(r"SSID \d+", key):
+            name, security = value or "(hidden)", ""
+        elif key == "Authentication":
+            security = value
+        elif re.fullmatch(r"BSSID \d+", key):
+            row = {"name": name, "security": security, "bssid": value, "signal": 0, "channel": "", "band": ""}
+            rows.append(row)
+        elif row and key == "Signal":
+            row["signal"] = int(value.rstrip("%") or 0)
+        elif row and key in ("Channel", "Band"):
+            row[key.lower()] = value
+    return sorted(rows, key=lambda r: -r["signal"])

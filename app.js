@@ -47,6 +47,7 @@ const icons = {
   link: "M10 14l4-4M8 11l-3 3a3.5 3.5 0 0 0 5 5l3-3M16 13l3-3a3.5 3.5 0 0 0-5-5l-3 3",
   pulse: "M3 12h4l3-7 4 14 3-7h4",
   route: "M6 19h9a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h9",
+  wifi: "M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0M12 20h.01",
   refresh: "M20 11a8 8 0 1 0-2 6M20 4v7h-7"
 };
 document.querySelectorAll("[data-icon]").forEach(b => b.insertAdjacentHTML("afterbegin",
@@ -56,6 +57,7 @@ function show(view) {
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== view);
   document.querySelectorAll(".nav").forEach(n => n.classList.toggle("active", n.dataset.view === view));
   if (view === "needs") loadNeeds();
+  if (view === "wifi") scanWifi();
   if (view === "update") checkVersion();
 }
 document.querySelectorAll(".nav").forEach(n => n.onclick = () => show(n.dataset.view));
@@ -97,3 +99,21 @@ resize(Number(localStorage.getItem("side")) || 240);
 grip.onpointerdown = e => grip.setPointerCapture(e.pointerId);
 grip.onpointermove = e => { if (grip.hasPointerCapture(e.pointerId)) resize(e.clientX); };
 grip.onpointerup = () => localStorage.setItem("side", parseInt(side.style.width));
+
+async function scanWifi() {
+  $("wifinote").textContent = "Reading networks...";
+  $("nets").replaceChildren();
+  try {
+    const nets = await window.pywebview.api.wifi();
+    $("wifinote").textContent = `${nets.length} access points found`;
+    $("nets").replaceChildren(...nets.map(n => {
+      const tr = document.createElement("tr");
+      [n.name, n.signal + "%", n.channel, n.band, n.security, n.bssid].forEach(t => tr.insertCell().textContent = t);
+      if (n.security === "Open") tr.cells[4].className = "missing";
+      return tr;
+    }));
+  } catch (e) {
+    $("wifinote").textContent = "Couldn't scan. Turn on Wi-Fi and Windows Location services. " + e.message;
+  }
+}
+$("scan").onclick = scanWifi;
