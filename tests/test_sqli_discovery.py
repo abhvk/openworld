@@ -104,3 +104,30 @@ def test_form_encoded_body_names_are_extracted_without_values():
     )
     assert names == ["search", "category", "csrf_token"]
     assert "private-search" not in json.dumps(names)
+
+
+
+def test_cookie_and_custom_header_names_are_inventory_only():
+    request = observed_request_metadata(
+        "https://example.test/api/profile",
+        "GET",
+        scope_url="https://example.test/",
+        header_names=["Accept", "X-Tenant", "X-Api-Key", "Authorization", "X-Trace-Id"],
+    )
+    rows = build_parameter_inventory(
+        "https://example.test/",
+        observed_requests=[request],
+        cookie_names=["ow_session", "theme", "csrf_token"],
+    )
+    cookie_row = next(item for item in rows if item["method"] == "COOKIE")
+    header_row = next(item for item in rows if item["method"] == "HEADER")
+    assert {item["name"] for item in cookie_row["parameters"]} == {
+        "ow_session", "theme", "csrf_token"
+    }
+    assert {item["name"] for item in header_row["parameters"]} == {
+        "X-Tenant", "X-Api-Key", "X-Trace-Id"
+    }
+    assert cookie_row["eligible"] is False
+    assert header_row["eligible"] is False
+    assert "Accept" not in json.dumps(rows)
+    assert "Authorization" not in json.dumps(rows)
