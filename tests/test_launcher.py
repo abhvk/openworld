@@ -1,0 +1,55 @@
+from pathlib import Path
+
+import pytest
+
+from launcher import find_app_root, is_valid_app, should_skip_update
+
+
+def write_project_files(folder: Path):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "main.py").write_text("print('OpenWorld')", encoding="utf-8")
+    (folder / "index.html").write_text("<html></html>", encoding="utf-8")
+
+
+def test_valid_app_requires_both_startup_files(tmp_path):
+    write_project_files(tmp_path)
+
+    assert is_valid_app(tmp_path)
+    (tmp_path / "index.html").unlink()
+    assert not is_valid_app(tmp_path)
+
+
+def test_finds_project_root_inside_github_archive_wrapper(tmp_path):
+    project = tmp_path / "openworld-commit"
+    write_project_files(project)
+
+    assert find_app_root(tmp_path) == project.resolve()
+
+
+def test_finds_project_at_archive_root(tmp_path):
+    write_project_files(tmp_path)
+
+    assert find_app_root(tmp_path) == tmp_path.resolve()
+
+
+def test_rejects_archive_without_both_entrypoints(tmp_path):
+    (tmp_path / "openworld-commit").mkdir()
+    (tmp_path / "openworld-commit" / "main.py").write_text(
+        "print('incomplete')", encoding="utf-8"
+    )
+
+    with pytest.raises(RuntimeError, match="does not contain"):
+        find_app_root(tmp_path)
+
+
+def test_saved_sha_is_not_trusted_when_local_folder_is_broken(tmp_path):
+    state = {"repo": "abhvk/openworld", "sha": "a" * 40}
+
+    assert not should_skip_update(
+        tmp_path, state, "abhvk/openworld", "a" * 40
+    )
+
+    write_project_files(tmp_path)
+    assert should_skip_update(
+        tmp_path, state, "abhvk/openworld", "a" * 40
+    )
