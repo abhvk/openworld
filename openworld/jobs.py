@@ -98,8 +98,9 @@ class JobManager:
         except Exception:
             with self.lock:
                 self.events.pop(job_id, None)
+                self.futures.pop(job_id, None)
                 self.scheduled.discard(job_id)
-            self.slots.release()
+            # The submit/resume caller or queue dispatcher owns slot release.
             raise
 
     def _execute_after_gate(self, job_id, cancelled, gate):
@@ -152,7 +153,17 @@ class JobManager:
                         self.scheduled.add(next_id)
                         break
         if next_id:
-            self._dispatch(next_id, reserved=True)
+            try:
+                self._dispatch(next_id, reserved=True)
+            except Exception as exc:
+                self._set(
+                    next_id,
+                    status="failed",
+                    error=str(exc),
+                    message="Worker could not be started",
+                )
+                self.slots.release()
+                self._dispatch_next()
         else:
             self.slots.release()
 
@@ -270,7 +281,17 @@ class JobManager:
             except Exception:
                 self.slots.release()
                 raise
-        self._dispatch(job_id)
+        try:
+            self._dispatch(job_id)
+        except Exception as exc:
+            self._set(
+                job_id,
+                status="failed",
+                error=str(exc),
+                message="Resumed task could not be started",
+            )
+            self.slots.release()
+            raise
         return self.get(job_id)
 
     def resume_all(self, limit=80):
