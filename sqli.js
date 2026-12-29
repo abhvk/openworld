@@ -246,13 +246,49 @@ function renderSqliResult(raw) {
   catch { throw new Error("The scanner returned unreadable results."); }
   const findings = Array.isArray(data.findings) ? data.findings : [];
   const observations = Array.isArray(data.observations) ? data.observations : [];
+  const baseline = data.baseline || {};
+  const baselineLabel = baseline.stable === true ? "Stable" :
+    baseline.stable === false ? "Unstable · boolean conclusions suppressed" :
+      "Baseline-only · no active parameters selected";
+  $("sqli-baseline-state").textContent = baselineLabel +
+    " · " + (baseline.samples || 0) + " baseline sample(s)" +
+    (baseline.similarity == null ? "" : " · normalized similarity " + Math.round(baseline.similarity * 100) + "%") +
+    " · response content is normalized for common token and timestamp changes.";
+  $("sqli-baseline-state").className = baseline.stable === true ? "browser-note ok" :
+    baseline.stable === false ? "browser-note missing" : "browser-note";
   $("sqli-summary").textContent =
     (data.status === "potential_indicators" ? "Potential indicators found" :
       data.status === "cancelled" ? "Scan cancelled" : "No indicators observed") +
     " · " + (data.parameters_tested || 0) + " parameter(s) tested · " +
-    (data.requests_planned_max || 0) + " maximum requests";
+    (data.requests_planned_max || 0) + " maximum requests · baseline " +
+    (baseline.stable === true ? "stable" : baseline.stable === false ? "unstable" : "baseline-only");
   $("sqli-tested-count").textContent = String(data.parameters_tested || 0);
   $("sqli-request-count").textContent = String(data.requests_planned_max || 0);
+  const comparisons = Array.isArray(data.comparisons) ? data.comparisons : [];
+  const percent = value => value == null ? "—" : Math.round(Number(value) * 100) + "%";
+  $("sqli-comparisons").replaceChildren(...comparisons.map(item => {
+    const tr = document.createElement("tr");
+    const status = item.baseline_stable ? "Stable" : "Unstable";
+    const metadata = [
+      item.true_status_match === false || item.false_status_match === false ? "status changed" : "status matched",
+      item.content_type_match ? "type matched" : "type changed",
+      item.responses_complete ? "" : "truncated"
+    ].filter(Boolean).join(" · ");
+    [
+      item.parameter,
+      status,
+      percent(item.quote_similarity),
+      percent(item.true_similarity),
+      percent(item.false_similarity),
+      metadata
+    ].forEach(value => {
+      const td = document.createElement("td");
+      td.textContent = String(value || "—");
+      tr.append(td);
+    });
+    tr.cells[1].className = item.baseline_stable ? "ok" : "missing";
+    return tr;
+  }));
   $("sqli-findings").replaceChildren(...findings.map(item => {
     const tr = document.createElement("tr");
     [item.parameter, item.type, item.severity, item.confidence, item.evidence].forEach(value => {
@@ -310,6 +346,9 @@ $("sqli-run").onclick = async () => {
   $("sqli-cancel").hidden = true;
   $("sqli-log").textContent = "";
   $("sqli-findings").replaceChildren();
+  $("sqli-comparisons").replaceChildren();
+  $("sqli-baseline-state").textContent = "Collecting a baseline response...";
+  $("sqli-baseline-state").className = "browser-note";
   $("sqli-summary").textContent = "Test running...";
   $("sqli-observations").textContent = "Waiting for assessment results.";
   $("sqli-state").textContent = "SUBMITTING";
