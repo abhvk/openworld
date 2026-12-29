@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import urllib.request
 import zipfile
@@ -17,6 +18,7 @@ ROOT = LOCAL_APP_DATA / "OpenWorldData"
 APP = ROOT / "app"
 NEW = ROOT / "new"
 OLD = ROOT / "old"
+CASE_DATABASE = LOCAL_APP_DATA / "OpenWorld" / "cases.sqlite3"
 STATE = ROOT / "state.json"
 FLAG = ROOT / "update.flag"
 
@@ -63,6 +65,28 @@ def missing_app_files(folder):
 
 def is_valid_app(folder):
     return not missing_app_files(folder)
+
+
+def preserve_case_database(app_folder, destination=CASE_DATABASE):
+    """Move the legacy in-install case DB to durable user data before replacing the app."""
+    source = Path(app_folder) / "cases.sqlite3"
+    destination = Path(destination)
+    if destination.exists() or not source.is_file():
+        return False
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix(destination.suffix + ".migrating")
+    try:
+        shutil.copy2(source, temporary)
+        with sqlite3.connect(temporary, timeout=15) as check:
+            result = check.execute("PRAGMA quick_check").fetchone()
+        if not result or result[0] != "ok":
+            raise RuntimeError("The existing case database failed its integrity check.")
+        temporary.replace(destination)
+        return True
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def should_skip_update(folder, state, repo, sha):
@@ -140,6 +164,10 @@ def install(repo, sha):
             zipped.extractall(NEW)
 
         project_root = find_app_root(NEW)
+
+        # The old release kept cases.sqlite3 inside APP. Preserve it before APP
+        # is moved to OLD and deleted after the new release is installed.
+        preserve_case_database(APP)
 
         if OLD.exists():
             shutil.rmtree(OLD)
