@@ -1,7 +1,8 @@
 def test_native_browser_and_desktop_bridge_imports_without_starting_gui():
-    from openworld.desktop import BRIDGE_API_METHODS
+    from openworld.desktop import BRIDGE_API_METHODS, Qt
     from openworld.native_browser import INSPECT_SCRIPT, NativeBrowserWidget, OpenWorldBrowserPage
 
+    assert Qt.Orientation.Horizontal is not None
     assert NativeBrowserWidget is not None
     assert OpenWorldBrowserPage is not None
     assert "forms_detail" in INSPECT_SCRIPT
