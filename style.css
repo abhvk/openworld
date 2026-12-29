@@ -94,3 +94,78 @@ button:disabled { opacity: .5; cursor: default; }
   .map-search input { width: 100%; }
   .map-check { flex: 1 1 auto; }
 }
+
+
+.case-view-switch { display: flex; gap: 0; border-bottom: 1px solid #344150; margin: 12px 0 0; }
+.case-view-switch button { border: 1px solid #2d3846; border-bottom: 0; color: #aeb8c3; background: #121820; }
+.case-view-switch button + button { border-left: 0; }
+.case-view-switch button.selected { color: #35d0ba; background: #1a222c; border-top: 2px solid #35d0ba; }
+.case-table-panel { padding: 0; }
+.case-table-note { padding: 9px 11px; color: #9eabb8; font-size: 12px; border-bottom: 1px solid #26303b; }
+.case-table-scroll { max-height: 580px; overflow: auto; }
+#case-url-table { margin: 0; min-width: 900px; table-layout: fixed; }
+#case-url-table th { position: sticky; top: 0; z-index: 1; color: #aeb8c3; background: #1a222c; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+#case-url-table th:nth-child(1) { width: 80px; }
+#case-url-table th:nth-child(2) { width: 190px; }
+#case-url-table th:nth-child(3) { width: 90px; }
+#case-url-table th:nth-child(4) { width: 150px; }
+#case-url-table th:nth-child(5) { width: auto; }
+#case-url-table th:nth-child(6) { width: 82px; }
+#case-url-table td { vertical-align: top; font-size: 12px; }
+#case-url-table tr.case-row-matched td { background: #292316; }
+#case-url-table tr.case-row-matched td:first-child { border-left: 3px solid #d6a642; }
+.case-url-cell { font: 11px "Cascadia Code", Consolas, monospace; color: #aeb8c3; overflow-wrap: anywhere; }
+.case-open-url { padding: 5px 8px; font-size: 11px; }
+.table-empty { text-align: center; color: #8b9aa7; padding: 22px !important; }
+
+#browser-layout { display: flex; align-items: stretch; gap: 10px; min-height: 640px; }
+.browser-main { min-width: 0; flex: 1 1 auto; padding: 10px; }
+.browser-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.browser-toolbar button { flex: 0 0 auto; padding: 7px 9px; }
+.browser-toolbar input { flex: 1 1 260px; min-width: 170px; width: auto; padding: 8px; font: 12px "Cascadia Code", Consolas, monospace; }
+.browser-note { color: #9eabb8; font-size: 11px; line-height: 1.45; margin: 8px 0; }
+#browser-frame { display: block; width: 100%; height: calc(100vh - 250px); min-height: 480px; border: 1px solid #344150; background: #fff; }
+#browser-inspector { width: 285px; min-width: 250px; max-width: 32%; flex: 0 0 285px; gap: 7px; padding: 12px; background: #121820; border: 1px solid #26303b; overflow: auto; }
+#browser-inspector h3 { margin: 2px 0 4px; font-size: 14px; color: #35d0ba; }
+#browser-inspector h4 { margin: 14px 0 6px; font-size: 12px; color: #cbd5df; }
+#browser-case-name { color: #9eabb8; font-size: 12px; overflow-wrap: anywhere; margin: 0; }
+.browser-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }
+.browser-stats > div { display: flex; flex-direction: column; gap: 3px; padding: 8px; background: #1a222c; border: 1px solid #2d3846; }
+.browser-stats strong { color: #35d0ba; font-size: 20px; font-weight: 600; }
+.browser-stats span { color: #9eabb8; font-size: 10px; }
+.browser-chip-list, .browser-linked-list { display: flex; flex-direction: column; align-items: stretch; gap: 5px; color: #8b9aa7; font-size: 11px; overflow-wrap: anywhere; }
+.browser-chip, .browser-link { display: block; width: 100%; min-width: 0; text-align: left; padding: 6px 7px; font-size: 11px; overflow-wrap: anywhere; }
+.browser-chip { color: #f0d38c; background: #292316; border-color: #755b26; }
+.browser-link { color: #c9d5df; font: 10px "Cascadia Code", Consolas, monospace; }
+.browser-side-note { font-size: 10px; color: #8b9aa7; margin: 4px 0; }
+
+.process-description { max-width: 900px; color: #9eabb8; font-size: 12px; line-height: 1.5; }
+.process-summary { color: #35d0ba; font: 12px "Cascadia Code", Consolas, monospace; margin: 12px 0; }
+.process-list { display: flex; flex-direction: column; gap: 7px; max-width: 1050px; }
+.process-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin: 0; background: #121820; border: 1px solid #2d3846; }
+.process-row.process-running { border-left: 3px solid #35d0ba; }
+.process-row.process-queued { border-left: 3px solid #8291a0; }
+.process-row.process-cancelling { border-left: 3px solid #d6a642; }
+.process-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.process-main strong { font-size: 13px; }
+.process-target { color: #b5c0ca; font: 11px "Cascadia Code", Consolas, monospace; overflow-wrap: anywhere; }
+.process-meta { color: #8b9aa7; font-size: 10px; }
+.process-progress { width: 100%; max-width: 420px; height: 3px; background: #26303b; }
+.process-progress span { display: block; height: 3px; background: #35d0ba; }
+.process-error { color: #fb7185; font-size: 11px; overflow-wrap: anywhere; }
+.process-stop { width: 32px; height: 32px; justify-content: center; padding: 0; color: #fb7185; font-size: 22px; border-color: #71414a; background: #281a20; flex: 0 0 32px; }
+.process-stop:hover:not(:disabled) { color: #fff; background: #612b35; border-color: #fb7185; }
+.process-finished { width: 32px; text-align: center; color: #8b9aa7; font-size: 15px; }
+.process-empty { color: #9eabb8; }
+
+@media (max-width: 980px) {
+  #browser-layout { flex-direction: column; }
+  #browser-inspector { width: 100%; max-width: none; min-width: 0; flex: 0 0 auto; }
+  .browser-stats { grid-template-columns: repeat(4, minmax(0,1fr)); }
+}
+@media (max-width: 620px) {
+  .browser-toolbar input { flex-basis: 100%; }
+  #browser-frame { min-height: 360px; height: 55vh; }
+  .browser-stats { grid-template-columns: 1fr 1fr; }
+  .process-row { align-items: flex-start; }
+}
