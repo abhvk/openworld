@@ -158,7 +158,8 @@ const icons = {
   refresh: "M20 11a8 8 0 1 0-2 6M20 4v7h-7",
   mail: "M3 5h18v14H3zM3 6l9 7 9-7",
   shield: "M12 3l8 3v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6zM9 12l2 2 4-4",
-  pin: "M16 3l5 5-4 1-4 4-1 7-3-3-3-3 7-1 4-4z"
+  pin: "M16 3l5 5-4 1-4 4-1 7-3-3-3-3 7-1 4-4z",
+  activity: "M3 12h4l3-7 4 14 3-7h4"
 };
 document.querySelectorAll("[data-icon]").forEach(b => b.insertAdjacentHTML("afterbegin",
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[b.dataset.icon] + '"/></svg>'));
@@ -179,6 +180,12 @@ function show(view, focusId = "") {
     });
   }
   if (view === "wifi") scanWifi();
+  if (view === "processes" && typeof window.startProcessMonitor === "function") {
+    window.startProcessMonitor();
+  }
+  if (view === "browser" && typeof window.refreshBrowserCasePanel === "function") {
+    window.refreshBrowserCasePanel();
+  }
   if (view === "update") checkVersion();
 }
 document.querySelectorAll(".nav").forEach(n => n.onclick = () => show(n.dataset.view, n.dataset.focus || ""));

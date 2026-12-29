@@ -215,15 +215,117 @@ function drawMap(links, pages = []) {
     matchedCount + " pinned-match URLs";
 }
 
-$("map-search").addEventListener("input", () =>
-  drawMap(currentMapData.links, currentMapData.pages));
-$("map-matches-only").addEventListener("change", () =>
-  drawMap(currentMapData.links, currentMapData.pages));
+$("map-search").addEventListener("input", () => {
+  drawMap(currentMapData.links, currentMapData.pages);
+  drawCaseTable(currentMapData.links, currentMapData.pages);
+});
+$("map-matches-only").addEventListener("change", () => {
+  drawMap(currentMapData.links, currentMapData.pages);
+  drawCaseTable(currentMapData.links, currentMapData.pages);
+});
 $("map-reset").onclick = () => {
   $("map-search").value = "";
   $("map-matches-only").checked = false;
   drawMap(currentMapData.links, currentMapData.pages);
+  drawCaseTable(currentMapData.links, currentMapData.pages);
 };
+
+
+function drawCaseTable(links, pages = []) {
+  const pageByUrl = new Map((pages || []).map(page => [String(page.url), page]));
+  const nodes = new Set([
+    ...pageByUrl.keys(),
+    ...(links || []).flatMap(link => Array.isArray(link) ? link.map(String) : [])
+  ]);
+  const search = ($("map-search")?.value || "").trim().toLocaleLowerCase();
+  const matchesOnly = Boolean($("map-matches-only")?.checked);
+  const rows = [...nodes].map(value => {
+    const page = pageByUrl.get(value);
+    return {
+      value,
+      page,
+      title: page?.title || value,
+      depth: page ? Number(page.depth) || 0 : null,
+      status: page?.status ?? "",
+      matches: page?.matches || []
+    };
+  }).filter(row => {
+    const hasMatch = row.matches.length > 0;
+    const matchesQuery = !search ||
+      (row.value + " " + row.title).toLocaleLowerCase().includes(search);
+    return matchesQuery && (!matchesOnly || hasMatch);
+  }).sort((a, b) => {
+    const aMatch = a.matches.length ? 0 : 1;
+    const bMatch = b.matches.length ? 0 : 1;
+    return aMatch - bMatch ||
+      (a.depth ?? 99) - (b.depth ?? 99) ||
+      a.title.localeCompare(b.title);
+  });
+
+  const body = $("case-url-rows");
+  body.replaceChildren();
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 6;
+    td.className = "table-empty";
+    td.textContent = nodes.size
+      ? "No saved URLs or entities match the current filters."
+      : "No URL or relationship data is saved in this case yet.";
+    tr.append(td);
+    body.append(tr);
+  } else {
+    rows.forEach(row => {
+      const tr = document.createElement("tr");
+      if (row.matches.length) tr.className = "case-row-matched";
+      const level = document.createElement("td");
+      level.textContent = row.depth === null ? "Related" : "Depth " + row.depth;
+      const title = document.createElement("td");
+      title.textContent = row.title;
+      title.title = row.title;
+      const status = document.createElement("td");
+      status.textContent = row.status === "" ? "—" : "HTTP " + row.status;
+      const hits = document.createElement("td");
+      hits.textContent = row.matches.length ? row.matches.join(", ") : "—";
+      const address = document.createElement("td");
+      address.className = "case-url-cell";
+      address.textContent = row.value;
+      address.title = row.value;
+      const action = document.createElement("td");
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "case-open-url";
+      open.textContent = /^https?:\/\//i.test(row.value) ? "Browse" : "Lookup";
+      open.onclick = () => {
+        if (/^https?:\/\//i.test(row.value) && typeof window.openBrowserUrl === "function") {
+          window.openBrowserUrl(row.value);
+        } else {
+          $("target").value = row.value;
+          if (typeof updateLookupBreakdown === "function") updateLookupBreakdown();
+          show("lookup");
+        }
+      };
+      action.append(open);
+      tr.append(level, title, status, hits, address, action);
+      body.append(tr);
+    });
+  }
+  $("case-table-note").textContent =
+    rows.length + " of " + nodes.size + " saved URLs / related entities shown" +
+    (rows.some(row => row.matches.length) ? " · matched rows are highlighted" : "");
+}
+
+function setCaseDisplay(mode) {
+  const tableMode = mode !== "graph";
+  $("case-table-panel").hidden = !tableMode;
+  $("case-graph-panel").hidden = tableMode;
+  $("case-table-view").classList.toggle("selected", tableMode);
+  $("case-graph-view").classList.toggle("selected", !tableMode);
+}
+$("case-table-view").onclick = () => setCaseDisplay("table");
+$("case-graph-view").onclick = () => setCaseDisplay("graph");
+setCaseDisplay("table");
+
 
 function appendHighlightedText(parent, value, terms) {
   const text = String(value || "");
@@ -342,6 +444,7 @@ async function loadCase() {
   $("export").disabled = !id;
   renderPinnedTerms(terms, id);
   drawMap(data.links || [], pages);
+  drawCaseTable(data.links || [], pages);
 
   $("findings").replaceChildren(...data.findings.map(f => {
     const box = document.createElement("section");
@@ -372,13 +475,21 @@ async function loadCase() {
   }
 }
 
-$("case").onchange = () => { if (!$("cases").hidden) loadCase(); };
+$("case").onchange = () => {
+  if (!$("cases").hidden) loadCase();
+  if (!$("browser").hidden && typeof window.refreshBrowserCasePanel === "function") {
+    window.refreshBrowserCasePanel();
+  }
+};
 $("addcase").onclick = async () => {
   if (!$("casename").value.trim()) return $("casename").focus();
   const id = await api().new_case($("casename").value);
   $("casename").value = "";
   await loadCases(id);
   if (!$("cases").hidden) loadCase();
+  if (!$("browser").hidden && typeof window.refreshBrowserCasePanel === "function") {
+    window.refreshBrowserCasePanel();
+  }
 };
 $("pinword").onclick = async () => {
   if (!caseId()) return $("casenote").textContent = "Select or create a case before pinning words.";

@@ -5,8 +5,10 @@ import re
 import shutil
 import socket
 import subprocess
+import time
 import threading
 import urllib.request
+import webbrowser
 from importlib import metadata
 from pathlib import Path
 from xml.etree import ElementTree
@@ -125,8 +127,10 @@ class Api(Cases):
         elif tool == "page":
             terms = self.pinned_terms(case_id) if case_id else []
             result = crawl_site(target, cancelled, report=report, pinned_terms=terms)
+        elif tool in COMMANDS:
+            result = self.command(tool, target, cancelled=cancelled)
         else:
-            result = self.command(tool, target) if tool in COMMANDS else getattr(self, tool)(target)
+            result = getattr(self, tool)(target)
         if cancelled.is_set():
             return ""
         if case_id:
@@ -159,6 +163,48 @@ class Api(Cases):
 
     def cancel_job(self, job_id):
         return self.jobs.cancel(str(job_id))
+
+    def background_processes(self, limit=80):
+        """Return only OpenWorld-managed background jobs, without bulky output payloads."""
+        rows = self.jobs.list(limit)
+        fields = (
+            "id", "tool", "target", "case_id", "status", "progress",
+            "created_at", "updated_at", "error",
+        )
+        return [{key: row.get(key) for key in fields} for row in rows]
+
+    def stop_background_process(self, job_id):
+        """Request cancellation of one job owned by this JobManager."""
+        job_id = str(job_id or "").strip()
+        if not job_id:
+            raise ValueError("A background job ID is required.")
+        job = self.jobs.get(job_id)
+        if not job:
+            raise ValueError("That OpenWorld background job no longer exists.")
+        if job["status"] not in ("queued", "running", "cancelling"):
+            return {
+                "id": job_id,
+                "status": job["status"],
+                "requested": False,
+                "message": "This job has already finished.",
+            }
+        updated = self.jobs.cancel(job_id)
+        return {
+            "id": job_id,
+            "status": updated["status"] if updated else "unknown",
+            "requested": True,
+            "message": (
+                "Stop requested. The current network operation may finish or time out."
+                if updated and updated["status"] == "cancelling"
+                else "The queued task was stopped."
+            ),
+        }
+
+    def open_external_url(self, raw_url):
+        """Open only a validated HTTP(S) URL in the user's default browser."""
+        url = normalize_http_url(str(raw_url or "").strip())
+        webbrowser.open(url, new=2, autoraise=True)
+        return {"opened": True, "url": url}
 
     def submit_sqli(self, target, authorized=False, case_id=0):
         if authorized is not True:
@@ -195,15 +241,43 @@ class Api(Cases):
         with urllib.request.urlopen(request, timeout=25) as response:
             return f"status: {response.status}\nfinal URL: {response.url}\n{response.headers}"
 
-    def command(self, name, target):
+    def command(self, name, target, cancelled=None):
         if name not in COMMANDS:
             raise ValueError("Unsupported system command.")
-        done = subprocess.run(
-            COMMANDS[name] + [clean(target)], capture_output=True, encoding="oem",
-            errors="replace", timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        command = COMMANDS[name] + [clean(target)]
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="oem",
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        output = (done.stdout or "") + (done.stderr or "")
-        return output.strip() or f"Command completed with exit code {done.returncode} and no output."
+        deadline = time.monotonic() + 90
+        output = ""
+        while True:
+            try:
+                output, _ = process.communicate(timeout=0.25)
+                break
+            except subprocess.TimeoutExpired:
+                if cancelled is not None and cancelled.is_set():
+                    process.terminate()
+                    try:
+                        output, _ = process.communicate(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        output, _ = process.communicate()
+                    break
+                if time.monotonic() >= deadline:
+                    process.kill()
+                    process.communicate()
+                    raise TimeoutError("The system command exceeded its 90-second limit.")
+        if cancelled is not None and cancelled.is_set():
+            return ""
+        return (output or "").strip() or (
+            f"Command completed with exit code {process.returncode} and no output."
+        )
 
     def requirements(self):
         def library(name):

@@ -1,0 +1,113 @@
+import backend
+
+
+class FakeJobs:
+    def __init__(self):
+        self.rows = [{
+            "id": "job-1",
+            "tool": "page",
+            "target": "https://example.com",
+            "case_id": 7,
+            "status": "running",
+            "progress": 35,
+            "created_at": "2026-12-29T12:00:00+00:00",
+            "updated_at": "2026-12-29T12:00:05+00:00",
+            "error": "",
+            "output": "large response body must not reach the process panel",
+        }]
+        self.cancelled = []
+
+    def list(self, limit=50):
+        return self.rows[:limit]
+
+    def get(self, job_id):
+        return next((row for row in self.rows if row["id"] == job_id), None)
+
+    def cancel(self, job_id):
+        self.cancelled.append(job_id)
+        row = self.get(job_id)
+        row["status"] = "cancelling"
+        return row
+
+
+def test_background_processes_returns_only_openworld_job_metadata():
+    api = object.__new__(backend.Api)
+    api.jobs = FakeJobs()
+
+    rows = api.background_processes(25)
+
+    assert len(rows) == 1
+    assert rows[0]["id"] == "job-1"
+    assert rows[0]["status"] == "running"
+    assert "output" not in rows[0]
+
+
+def test_stop_background_process_only_cancels_known_job():
+    api = object.__new__(backend.Api)
+    api.jobs = FakeJobs()
+
+    result = api.stop_background_process("job-1")
+
+    assert result["requested"] is True
+    assert result["status"] == "cancelling"
+    assert api.jobs.cancelled == ["job-1"]
+
+
+def test_stop_background_process_rejects_unknown_job():
+    api = object.__new__(backend.Api)
+    api.jobs = FakeJobs()
+
+    try:
+        api.stop_background_process("not-an-openworld-job")
+    except ValueError as error:
+        assert "no longer exists" in str(error)
+    else:
+        raise AssertionError("Unknown job IDs must not be accepted")
+
+
+def test_open_external_url_uses_only_validated_http_urls(monkeypatch):
+    opened = []
+    monkeypatch.setattr(backend.webbrowser, "open", lambda url, **kwargs: opened.append((url, kwargs)))
+
+    api = object.__new__(backend.Api)
+    result = api.open_external_url("example.com")
+
+    assert result["opened"] is True
+    assert opened and opened[0][0].startswith("https://")
+
+
+
+def test_command_terminates_its_own_child_when_cancelled(monkeypatch):
+    from threading import Event
+    import subprocess
+
+    cancelled = Event()
+    state = {"calls": 0, "terminated": False, "killed": False}
+
+    class FakeProcess:
+        returncode = -15
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def communicate(self, timeout=None):
+            state["calls"] += 1
+            if state["calls"] == 1:
+                cancelled.set()
+                raise subprocess.TimeoutExpired("ping", timeout)
+            return ("Stopped by OpenWorld", None)
+
+        def terminate(self):
+            state["terminated"] = True
+
+        def kill(self):
+            state["killed"] = True
+
+    monkeypatch.setattr(backend.subprocess, "Popen", FakeProcess)
+    api = object.__new__(backend.Api)
+
+    result = api.command("ping", "example.com", cancelled=cancelled)
+
+    assert state["terminated"] is True
+    assert state["killed"] is False
+    assert result == ""

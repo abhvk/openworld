@@ -13,9 +13,11 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 - Ping, NSLookup and traceroute
 - Nearby Wi-Fi access-point inventory
 - Authorized, bounded SQL injection indicator checks for one supplied GET endpoint
-- Investigation cases, saved findings, relationship map and HTML report export
+- Investigation cases, saved findings, table-first case explorer, optional relationship graph and HTML report export
+- Restricted in-app browser with active-case pinned-word and linked-URL side panel
+- Background process monitor for OpenWorld jobs, including cooperative cancellation
 - Background job execution with bounded I/O and browser worker pools
-- SQLite job persistence, progress, cancellation requests and recovery after restart
+- SQLite job persistence, progress, cancellation requests, recovery after restart and a live in-app process list
 - Requirements and informational version checks
 
 ## Run from source
@@ -49,5 +51,5 @@ Each case can store pinned words or phrases. Open the **Pinned words** item in t
 
 ## Updates
 
-Version checks are informational. For a Git checkout, OpenWorld reads the installed commit from `.git`; a valid `state.json` commit marker is used as a fallback. If neither is available, the installed revision is shown as unknown and the app suppresses the update warning rather than repeatedly reporting a false positive. Automatic replacement of application files is intentionally disabled until a signed, rollback-capable updater is implemented. Review source changes before installing them.
+For a Git checkout, OpenWorld reads the installed commit from `.git`; a valid `state.json` commit marker is used as a fallback. If neither is available, the installed revision is shown as unknown and the app suppresses the update warning rather than repeatedly reporting a false positive. Windows Setup installations can use **Update now** in the New version tab: the app signals its installed launcher to download and validate the latest repository archive, replace the application folder with rollback protection, and restart.
 
