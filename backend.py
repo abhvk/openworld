@@ -115,12 +115,29 @@ def launcher_managed_install(data_root, project_root):
 
 class Api(Cases):
     def __init__(self):
+        self._closing = False
+        self._child_lock = threading.RLock()
+        self._child_processes = {}
         self.browser = PlaywrightBrowser()
         self.jobs = JobManager(self._run_job)
         self._window = None
 
     def shutdown(self):
+        with self._child_lock:
+            self._closing = True
         self.jobs.close()
+        with self._child_lock:
+            children = list(self._child_processes.values())
+        for child in children:
+            if child.poll() is None:
+                try:
+                    child.terminate()
+                    child.wait(timeout=1)
+                except Exception:
+                    try:
+                        child.kill()
+                    except Exception:
+                        pass
         self.browser.shutdown()
 
     def _run_job(self, tool, target, case_id, cancelled, report=None):
@@ -344,39 +361,54 @@ class Api(Cases):
         if name not in COMMANDS:
             raise ValueError("Unsupported system command.")
         command = COMMANDS[name] + [clean(target)]
-        process = subprocess.Popen(
-            command,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="oem",
-            errors="replace",
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        deadline = time.monotonic() + 90
-        output = ""
-        while True:
-            try:
-                output, _ = process.communicate(timeout=0.25)
-                break
-            except subprocess.TimeoutExpired:
-                if cancelled is not None and cancelled.is_set():
-                    process.terminate()
-                    try:
-                        output, _ = process.communicate(timeout=2)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        output, _ = process.communicate()
+        # Register under the same lock used by shutdown so a command cannot
+        # escape the shutdown sweep between Popen and registry insertion.
+        if not hasattr(self, "_child_lock"):
+            self._child_lock = threading.RLock()
+            self._child_processes = {}
+            self._closing = False
+        with self._child_lock:
+            if self._closing or (cancelled is not None and cancelled.is_set()):
+                return ""
+            process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="oem",
+                errors="replace",
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            self._child_processes[process.pid] = process
+
+        try:
+            deadline = time.monotonic() + 90
+            output = ""
+            while True:
+                try:
+                    output, _ = process.communicate(timeout=0.2)
                     break
-                if time.monotonic() >= deadline:
-                    process.kill()
-                    process.communicate()
-                    raise TimeoutError("The system command exceeded its 90-second limit.")
-        if cancelled is not None and cancelled.is_set():
-            return ""
-        return (output or "").strip() or (
-            f"Command completed with exit code {process.returncode} and no output."
-        )
+                except subprocess.TimeoutExpired:
+                    if self._closing or (cancelled is not None and cancelled.is_set()):
+                        try:
+                            process.terminate()
+                            output, _ = process.communicate(timeout=1)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            output, _ = process.communicate()
+                        break
+                    if time.monotonic() >= deadline:
+                        process.kill()
+                        process.communicate()
+                        raise TimeoutError("The system command exceeded its 90-second limit.")
+            if self._closing or (cancelled is not None and cancelled.is_set()):
+                return ""
+            return (output or "").strip() or (
+                f"Command completed with exit code {process.returncode} and no output."
+            )
+        finally:
+            with self._child_lock:
+                self._child_processes.pop(process.pid, None)
 
     def requirements(self):
         def library(name):
