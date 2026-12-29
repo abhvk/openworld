@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import hashlib
 import ipaddress
 import json
 import re
@@ -21,6 +22,13 @@ _SENSITIVE_PARAMETER = re.compile(
     re.I,
 )
 REQUEST_TIMEOUT = 7
+BASELINE_STABILITY_THRESHOLD = 0.96
+_TIMESTAMP_VALUE = re.compile(
+    r"(?<!\d)20\d{2}-\d{2}-\d{2}(?:[T ][0-2]\d:[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-][0-2]\d:?\d{2})?)?(?!\d)"
+)
+_VOLATILE_VALUE = re.compile(
+    r"""(?ix)(["']?(?:csrf|xsrf|nonce|session(?:_?id)?|request_?id|trace_?id|correlation_?id|authenticity_?token)["']?\s*(?:=|:)\s*["'])[^"']*(["'])"""
+)
 
 _ERROR_PATTERNS = (
     ("MySQL", re.compile(r"SQL syntax.*MySQL|mysql_fetch_|mysqli?_", re.I)),
@@ -122,6 +130,68 @@ def _fetch(url: str, cancelled: Event) -> dict:
 
 def _error_signatures(body: str) -> set[str]:
     return {name for name, pattern in _ERROR_PATTERNS if pattern.search(body or "")}
+
+
+def _normalise_response_body(body: str, content_type: str = "") -> str:
+    """Normalize common response volatility without dropping application content."""
+    text = str(body or "")
+    if "json" in str(content_type or "").lower():
+        try:
+            parsed = json.loads(text)
+
+            def clean(value, key=""):
+                if key and _SENSITIVE_PARAMETER.search(key):
+                    return "<dynamic>"
+                if isinstance(value, dict):
+                    return {name: clean(child, str(name)) for name, child in value.items()}
+                if isinstance(value, list):
+                    return [clean(child) for child in value]
+                if isinstance(value, str):
+                    return _TIMESTAMP_VALUE.sub("<timestamp>", value)
+                return value
+
+            return json.dumps(clean(parsed), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        except (TypeError, ValueError):
+            pass
+
+    text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
+    text = re.sub(
+        r"""(?ix)(<[^>]+?\bname\s*=\s*["'](?:csrf|xsrf|nonce|session(?:_?id)?|authenticity_?token)["'][^>]*?\bvalue\s*=\s*["'])[^"']*(["'])""",
+        r"\1<dynamic>\2",
+        text,
+    )
+    text = _VOLATILE_VALUE.sub(r"\1<dynamic>\2", text)
+    text = _TIMESTAMP_VALUE.sub("<timestamp>", text)
+    return " ".join(text.split())
+
+
+def _response_comparison(reference: dict, candidate: dict) -> dict:
+    """Compare response metadata and normalized body without retaining response text."""
+    left = _normalise_response_body(reference.get("body", ""), reference.get("content_type", ""))
+    right = _normalise_response_body(candidate.get("body", ""), candidate.get("content_type", ""))
+    left_type = str(reference.get("content_type") or "").split(";", 1)[0].strip().lower()
+    right_type = str(candidate.get("content_type") or "").split(";", 1)[0].strip().lower()
+    return {
+        "status_match": int(reference.get("status", 0)) == int(candidate.get("status", 0)),
+        "content_type_match": left_type == right_type,
+        "similarity": _similarity(left, right),
+        "normalized_equal": left == right,
+        "length_delta": abs(len(left) - len(right)),
+        "reference_sha256": hashlib.sha256(left.encode("utf-8", errors="replace")).hexdigest(),
+        "candidate_sha256": hashlib.sha256(right.encode("utf-8", errors="replace")).hexdigest(),
+        "complete": not bool(reference.get("truncated") or candidate.get("truncated")),
+    }
+
+
+def _baseline_stability(first: dict, repeat: dict) -> dict:
+    comparison = _response_comparison(first, repeat)
+    stable = (
+        comparison["complete"]
+        and comparison["status_match"]
+        and comparison["content_type_match"]
+        and comparison["similarity"] >= BASELINE_STABILITY_THRESHOLD
+    )
+    return {**comparison, "stable": stable}
 
 
 def _similarity(left: str, right: str) -> float:
