@@ -57,7 +57,7 @@ class PlaywrightBrowser:
         self._last_response_status = None
         self._request_failures = []
         self._console_errors = []
-        self._profile_dir = DATA_DIR / "browser-profile"
+        self._profile_dir = DATA_DIR / "sqli-playwright-profile"
 
     def _call(self, method, *args, timeout=50):
         if self._closed and method != "_shutdown_internal":
