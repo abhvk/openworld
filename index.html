@@ -11,7 +11,7 @@
   <h1>OpenWorld</h1>
   <button class="nav active" data-view="lookup" data-icon="search">Lookup</button>
   <button class="nav" data-view="cases" data-icon="box">Case map</button>
-  <button class="nav" data-view="wifi" data-icon="wifi">Wi-Fi explorer</button>
+  <button class="nav" data-view="wifi" data-icon="wifi">Networks</button>
   <button class="nav" data-view="needs" data-icon="box">Requirements</button>
   <button class="nav" data-view="update" data-icon="download">New version</button>
   <h2>Active case</h2>
@@ -32,6 +32,7 @@
       <button data-tool="mail" data-icon="file">Email records</button>
       <button data-tool="dns" data-icon="globe">DNS</button>
       <button data-tool="whois" data-icon="user">WHOIS</button>
+      <button data-tool="ip" data-icon="globe">IP RDAP</button>
       <button data-tool="headers" data-icon="file">HTTP headers</button>
       <button data-tool="page" data-icon="link">Page links</button>
       <button data-tool="ping" data-icon="pulse">Ping</button>
@@ -47,7 +48,7 @@
     <div id="findings"></div>
   </div>
   <div id="wifi" class="view" hidden>
-    <header><h2>Nearby Wi-Fi</h2><button id="scan" data-icon="refresh">Refresh</button></header>
+    <header><h2>Networks · Wi-Fi workstation</h2><button id="scan" data-icon="refresh">Refresh</button></header>
     <p id="wifinote"></p>
     <table><thead><tr><th>Network</th><th>Signal</th><th>Channel</th><th>Band</th><th>Security</th><th>Router address (BSSID)</th></tr></thead><tbody id="nets"></tbody></table>
   </div>

@@ -1,5 +1,4 @@
 const $ = id => document.getElementById(id);
-const commands = ["ping", "nslookup", "tracert"];
 let past = JSON.parse(localStorage.getItem("history") || "[]");
 
 function drawHistory() {
@@ -11,26 +10,61 @@ function drawHistory() {
   }));
   localStorage.setItem("history", JSON.stringify(past));
 }
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function run(tool, label) {
   const target = $("target").value.trim();
   if (!target) return $("target").focus();
   const card = document.createElement("section");
   const title = document.createElement("strong");
+  const status = document.createElement("span");
   const out = document.createElement("pre");
-  title.textContent = `${label}: ${target} (${new Date().toLocaleString()})`;
-  out.textContent = "Working...";
-  card.append(title, out);
+  const cancel = document.createElement("button");
+  title.textContent = label + ": " + target + " (" + new Date().toLocaleString() + ")";
+  status.textContent = "Queued";
+  status.className = "job-status";
+  out.textContent = "Waiting for a background worker...";
+  cancel.textContent = "Cancel";
+  cancel.hidden = true;
+  card.append(title, status, cancel, out);
   $("results").prepend(card);
   try {
-    const api = window.pywebview.api;
-    const activeCase = Number($("case").value);
-    out.textContent = commands.includes(tool) ? await api.command(tool, target) : await api[tool](target);
-    if (activeCase) await api.save(activeCase, tool, target, out.textContent);
-    past = [target, ...past.filter(t => t !== target)].slice(0, 20);
-    drawHistory();
+    const job = await window.pywebview.api.submit_job(tool, target, Number($("case").value) || 0);
+    const jobId = job.id;
+    cancel.hidden = false;
+    cancel.onclick = async () => {
+      cancel.disabled = true;
+      await window.pywebview.api.cancel_job(jobId);
+      status.textContent = "Cancellation requested";
+    };
+    while (true) {
+      const current = await window.pywebview.api.job_status(jobId);
+      if (!current) throw new Error("The background job could not be found.");
+      status.textContent = current.status.toUpperCase() + " · " + current.progress + "%";
+      if (current.status === "completed") {
+        out.textContent = current.output || "(No output)";
+        past = [target, ...past.filter(t => t !== target)].slice(0, 20);
+        drawHistory();
+        cancel.hidden = true;
+        break;
+      }
+      if (current.status === "failed") {
+        out.textContent = "Failed: " + (current.error || "Unknown error");
+        cancel.hidden = true;
+        break;
+      }
+      if (current.status === "cancelled") {
+        out.textContent = "Job cancelled.";
+        cancel.hidden = true;
+        break;
+      }
+      if (current.status === "cancelling") cancel.disabled = true;
+      await wait(650);
+    }
   } catch (e) {
+    status.textContent = "FAILED";
     out.textContent = "Failed: " + e.message;
+    cancel.hidden = true;
   }
 }
 
@@ -53,7 +87,7 @@ const icons = {
   refresh: "M20 11a8 8 0 1 0-2 6M20 4v7h-7"
 };
 document.querySelectorAll("[data-icon]").forEach(b => b.insertAdjacentHTML("afterbegin",
-  `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[b.dataset.icon]}"/></svg>`));
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[b.dataset.icon] + '"/></svg>'));
 
 function show(view) {
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== view);
@@ -84,17 +118,15 @@ async function checkVersion() {
   $("info").textContent = "Checking...";
   try {
     const v = await window.pywebview.api.version();
-    $("info").textContent = `Installed: ${v.current || "unknown"}\nLatest: ${v.latest}\n\n` +
-      (v.update ? `What changed:\n${v.notes}` : "You're up to date.");
-    $("apply").hidden = !v.update;
+    $("info").textContent = "Installed: " + (v.current || "unknown") + "\nLatest: " + v.latest + "\n\n" +
+      (v.update ? "What changed:\n" + v.notes + "\n\nAutomatic installation is disabled; review updates before installing." : "You're up to date.");
   } catch (e) {
     $("info").textContent = "Couldn't check: " + e.message;
   }
 }
-
 $("recheck").onclick = loadNeeds;
 $("check").onclick = checkVersion;
-$("apply").onclick = () => { if (!$("apply").disabled) { $("apply").disabled = true; window.pywebview.api.update(); } };
+$("apply").hidden = true;
 
 const side = $("side"), grip = $("grip");
 const resize = w => side.style.width = Math.min(Math.max(w, 180), 480) + "px";
@@ -108,7 +140,7 @@ async function scanWifi() {
   $("nets").replaceChildren();
   try {
     const nets = await window.pywebview.api.wifi();
-    $("wifinote").textContent = `${nets.length} access points found`;
+    $("wifinote").textContent = nets.length + " access points found";
     $("nets").replaceChildren(...nets.map(n => {
       const tr = document.createElement("tr");
       [n.name, n.signal + "%", n.channel, n.band, n.security, n.bssid].forEach(t => tr.insertCell().textContent = t);

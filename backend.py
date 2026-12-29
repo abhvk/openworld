@@ -1,51 +1,116 @@
-import json, os, re, shutil, socket, subprocess, urllib.request
+import ipaddress
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import urllib.request
 from importlib import metadata
 from pathlib import Path
 from xml.etree import ElementTree
+
 from cases import Cases
+from openworld.jobs import JobManager
+from openworld.services.intelligence import ip_rdap
+from openworld.services.validation import clean_target
 
 DATA = Path(__file__).resolve().parent.parent
 REPO = "abhvk/openworld"
-
 COMMANDS = {"ping": ["ping", "-n", "4"], "nslookup": ["nslookup"], "tracert": ["tracert", "-d"]}
+JOB_TOOLS = {"dns", "whois", "headers", "page", "ping", "nslookup", "tracert", "subdomains", "mail", "ip"}
 
 def clean(target):
-    target = target.strip().lower()
-    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", target):
-        raise ValueError("Enter a domain or IP, like example.com")
-    return target
+    return clean_target(target)
 
 class Api(Cases):
+    def __init__(self):
+        self.jobs = JobManager(self._run_job)
+
+    def shutdown(self):
+        self.jobs.close()
+
+    def _run_job(self, tool, target, case_id, cancelled):
+        if cancelled.is_set():
+            return ""
+        result = self.command(tool, target) if tool in COMMANDS else getattr(self, tool)(target)
+        if cancelled.is_set():
+            return ""
+        if case_id:
+            self.save(case_id, tool, target, result)
+        return result
+
+    def submit_job(self, tool, target, case_id=0):
+        if tool not in JOB_TOOLS:
+            raise ValueError("This lookup tool is not available.")
+        target = clean(target)
+        try:
+            ipaddress.ip_address(target)
+            is_ip = True
+        except ValueError:
+            is_ip = False
+        if tool == "ip" and not is_ip:
+            raise ValueError("IP RDAP requires an IPv4 or IPv6 address.")
+        if tool in ("whois", "subdomains", "mail") and is_ip:
+            raise ValueError("This lookup requires a domain name.")
+        return self.jobs.submit(tool, target, case_id)
+
+    def job_status(self, job_id):
+        return self.jobs.get(str(job_id))
+
+    def job_list(self, limit=50):
+        return self.jobs.list(limit)
+
+    def cancel_job(self, job_id):
+        return self.jobs.cancel(str(job_id))
+
     def dns(self, target):
         found = socket.getaddrinfo(clean(target), None)
         return "\n".join(sorted({item[4][0] for item in found}))
 
     def whois(self, target):
-        with urllib.request.urlopen(f"https://rdap.org/domain/{clean(target)}", timeout=20) as r:
-            data = json.load(r)
-        lines = [f"{e['eventAction']}: {e['eventDate']}" for e in data.get("events", [])]
+        request = urllib.request.Request(
+            f"https://rdap.org/domain/{clean(target)}",
+            headers={"User-Agent": "OpenWorld/0.3", "Accept": "application/rdap+json"},
+        )
+        with urllib.request.urlopen(request, timeout=25) as response:
+            data = json.load(response)
+        lines = [f"{e.get('eventAction')}: {e.get('eventDate')}" for e in data.get("events", [])]
         lines += [f"nameserver: {n.get('ldhName')}" for n in data.get("nameservers", [])]
-        return "\n".join(lines) or "No details returned"
+        lines += [f"status: {s}" for s in data.get("status", [])]
+        return "\n".join(lines) or "No registration details returned."
+
+    def ip(self, target):
+        return ip_rdap(clean(target))
 
     def headers(self, target):
-        with urllib.request.urlopen(f"https://{clean(target)}", timeout=20) as r:
-            return f"status: {r.status}\n{r.headers}"
+        request = urllib.request.Request(f"https://{clean(target)}", headers={"User-Agent": "OpenWorld/0.3"})
+        with urllib.request.urlopen(request, timeout=25) as response:
+            return f"status: {response.status}\nfinal URL: {response.url}\n{response.headers}"
 
     def page(self, target):
         from playwright.sync_api import sync_playwright
-        with sync_playwright() as p:
-            browser = p.chromium.launch(channel="msedge")
-            tab = browser.new_page()
-            tab.goto(f"https://{clean(target)}", timeout=30000)
-            links = tab.eval_on_selector_all("a[href]", "a => a.map(x => x.href)")
-            text = f"title: {tab.title()}\nfinal URL: {tab.url}\n\n" + "\n".join(sorted(set(links))[:100])
-            browser.close()
-            return text
+        browser = None
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch(channel="msedge")
+                tab = browser.new_page()
+                tab.goto(f"https://{clean(target)}", wait_until="domcontentloaded", timeout=30000)
+                links = tab.eval_on_selector_all("a[href]", "a => a.map(x => x.href)")
+                return f"title: {tab.title()}\nfinal URL: {tab.url}\n\n" + "\n".join(sorted(set(links))[:150])
+        finally:
+            if browser:
+                browser.close()
 
     def command(self, name, target):
-        done = subprocess.run(COMMANDS[name] + [clean(target)], capture_output=True, encoding="oem",
-                              errors="replace", timeout=90, creationflags=subprocess.CREATE_NO_WINDOW)
-        return done.stdout + done.stderr
+        if name not in COMMANDS:
+            raise ValueError("Unsupported system command.")
+        done = subprocess.run(
+            COMMANDS[name] + [clean(target)], capture_output=True, encoding="oem",
+            errors="replace", timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        output = (done.stdout or "") + (done.stderr or "")
+        return output.strip() or f"Command completed with exit code {done.returncode} and no output."
 
     def requirements(self):
         def library(name):
@@ -53,52 +118,67 @@ class Api(Cases):
                 return metadata.version(name)
             except metadata.PackageNotFoundError:
                 return None
-        edge = next((str(p) for p in (Path(os.environ.get(v, "")) / "Microsoft/Edge/Application/msedge.exe"
-                     for v in ("PROGRAMFILES(X86)", "PROGRAMFILES")) if p.exists()), None)
-        rows = [("pywebview", "App window", library("pywebview"), ""),
-                ("playwright", "Page links", library("playwright"), ""),
-                ("Microsoft Edge", "Page links", edge, "winget install Microsoft.Edge"),
-                ("FFmpeg", "Media tools (optional)", shutil.which("ffmpeg"), "winget install Gyan.FFmpeg")]
-        rows += [(n, "Network tool", shutil.which(n), "") for n in ("ping", "nslookup", "tracert")]
+        edge_paths = (Path(os.environ.get(v, "")) / "Microsoft/Edge/Application/msedge.exe"
+                      for v in ("PROGRAMFILES(X86)", "PROGRAMFILES"))
+        edge = next((str(p) for p in edge_paths if p.exists()), None)
+        rows = [
+            ("pywebview", "Desktop application", library("pywebview"), "python -m pip install pywebview"),
+            ("playwright", "Browser-based page inspection", library("playwright"), "python -m pip install playwright"),
+            ("Microsoft Edge", "Page inspection browser", edge, "winget install Microsoft.Edge"),
+            ("FFmpeg", "Optional media tooling", shutil.which("ffmpeg"), "winget install Gyan.FFmpeg"),
+        ]
+        rows += [(n, "Windows network utility", shutil.which(n), "") for n in ("ping", "nslookup", "tracert")]
         return [{"name": n, "use": u, "found": f, "fix": x} for n, u, f, x in rows]
 
     def version(self):
         state = DATA / "state.json"
-        current = json.loads(state.read_text())["sha"] if state.exists() else ""
-        request = urllib.request.Request(f"https://github.com/{REPO}/commits.atom",
-                                         headers={"User-Agent": "OpenWorld"})
-        with urllib.request.urlopen(request, timeout=20) as r:
-            entry = ElementTree.fromstring(r.read()).find("{http://www.w3.org/2005/Atom}entry")
-        latest = entry.findtext("{http://www.w3.org/2005/Atom}id").rsplit("/", 1)[1]
-        notes = entry.findtext("{http://www.w3.org/2005/Atom}title").strip()
-        return {"current": current[:7], "latest": latest[:7], "notes": notes, "update": current != latest}
+        current = ""
+        try:
+            current = json.loads(state.read_text(encoding="utf-8")).get("sha", "")
+        except (OSError, ValueError, AttributeError):
+            pass
+        request = urllib.request.Request(
+            f"https://github.com/{REPO}/commits.atom",
+            headers={"User-Agent": "OpenWorld/0.3", "Accept": "application/atom+xml"},
+        )
+        with urllib.request.urlopen(request, timeout=20) as response:
+            entry = ElementTree.fromstring(response.read()).find("{http://www.w3.org/2005/Atom}entry")
+        if entry is None:
+            raise RuntimeError("GitHub did not return a latest commit entry.")
+        latest_id = entry.findtext("{http://www.w3.org/2005/Atom}id") or ""
+        latest = latest_id.rsplit("/", 1)[-1]
+        notes = entry.findtext("{http://www.w3.org/2005/Atom}title") or "No release notes supplied."
+        return {"current": current[:7], "latest": latest[:7], "notes": notes.strip(), "update": bool(latest and current != latest)}
 
     def update(self):
-        import webview
-        (DATA / "update.flag").touch()
-        webview.windows[0].destroy()
+        raise RuntimeError("Automatic installation is not enabled yet. Download and review updates from the official GitHub repository.")
 
     def wifi(self):
-        done = subprocess.run(["netsh", "wlan", "show", "networks", "mode=bssid"], capture_output=True,
-                              encoding="oem", errors="replace", timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        done = subprocess.run(
+            ["netsh", "wlan", "show", "networks", "mode=bssid"],
+            capture_output=True, encoding="oem", errors="replace", timeout=30,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
         if done.returncode:
-            raise RuntimeError(done.stdout.strip() or "Wi-Fi scan failed")
+            raise RuntimeError(done.stdout.strip() or done.stderr.strip() or "Wi-Fi scan failed.")
         return parse_wifi(done.stdout)
-
 
 def parse_wifi(text):
     rows, name, security, row = [], "", "", None
     for line in text.splitlines():
         key, _, value = (part.strip() for part in line.partition(":"))
         if re.fullmatch(r"SSID \d+", key):
-            name, security = value or "(hidden)", ""
+            name, security, row = value or "(hidden)", "", None
         elif key == "Authentication":
             security = value
         elif re.fullmatch(r"BSSID \d+", key):
             row = {"name": name, "security": security, "bssid": value, "signal": 0, "channel": "", "band": ""}
             rows.append(row)
         elif row and key == "Signal":
-            row["signal"] = int(value.rstrip("%") or 0)
+            try:
+                row["signal"] = int(value.rstrip("%") or 0)
+            except ValueError:
+                row["signal"] = 0
         elif row and key in ("Channel", "Band"):
             row[key.lower()] = value
-    return sorted(rows, key=lambda r: -r["signal"])
+    return sorted(rows, key=lambda item: -item["signal"])
