@@ -328,24 +328,29 @@ def _record_snapshot_changes(
     if current is None:
         return 0
     category, current_records, absence_meaningful = current
-    previous = db.execute(
+    previous_rows = db.execute(
         """
         SELECT id,content_encoding,content,sha256,byte_length
         FROM evidence
         WHERE case_id=? AND source_tool=? AND target_key=? AND id<?
-        ORDER BY id DESC LIMIT 1
+        ORDER BY id DESC LIMIT 50
         """,
         (int(case_id), str(tool), target_key, int(evidence_id)),
-    ).fetchone()
-    if not previous:
+    ).fetchall()
+    previous = None
+    previous_records = None
+    for candidate in previous_rows:
+        previous_output = _decode_evidence_row(candidate)
+        if previous_output is None:
+            continue
+        prior = _snapshot_records(tool, target, previous_output)
+        if prior is None:
+            continue
+        previous = candidate
+        _, previous_records, _ = prior
+        break
+    if previous is None or previous_records is None:
         return 0
-    previous_output = _decode_evidence_row(previous)
-    if previous_output is None:
-        return 0
-    prior = _snapshot_records(tool, target, previous_output)
-    if prior is None:
-        return 0
-    _, previous_records, _ = prior
 
     changes = []
     for key in sorted(set(previous_records) | set(current_records)):
