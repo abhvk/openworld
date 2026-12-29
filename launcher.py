@@ -71,7 +71,13 @@ def preserve_case_database(app_folder, destination=CASE_DATABASE):
     """Move the legacy in-install case DB to durable user data before replacing the app."""
     source = Path(app_folder) / "cases.sqlite3"
     destination = Path(destination)
-    if destination.exists() or not source.is_file():
+    if destination.exists():
+        with sqlite3.connect(destination, timeout=15) as check:
+            result = check.execute("PRAGMA quick_check").fetchone()
+        if not result or result[0] != "ok":
+            raise RuntimeError("The persistent case database failed its integrity check.")
+        return False
+    if not source.is_file():
         return False
 
     destination.parent.mkdir(parents=True, exist_ok=True)
