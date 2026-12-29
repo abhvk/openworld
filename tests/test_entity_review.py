@@ -324,3 +324,35 @@ def test_merge_undo_preserves_post_merge_review_on_rewired_relationship(tmp_path
     assert original_after["verification_note"] == "Review of rewired edge."
     assert original_after["is_active"] == 1
     assert clone_after["is_active"] == 0
+
+
+def test_manual_relationship_rejects_tampered_evidence(tmp_path, monkeypatch):
+    store, case_id = make_store(tmp_path, monkeypatch)
+    store.save(case_id, "dns", "alpha.example.com", "192.0.2.10")
+    store.save(case_id, "dns", "beta.example.com", "192.0.2.11")
+    data = store.case(case_id)
+    source = next(item for item in data["entities"] if item["value"] == "alpha.example.com")
+    target = next(item for item in data["entities"] if item["value"] == "beta.example.com")
+    evidence_id = data["evidence"][0]["id"]
+    with case_module._database() as db:
+        db.execute("UPDATE evidence SET content=? WHERE id=?", (b"tampered", evidence_id))
+
+    with pytest.raises(ValueError, match="intact, verified evidence"):
+        store.create_manual_relationship(case_id, source["id"], target["id"], "managed_by", evidence_id)
+
+
+def test_removed_relationship_cannot_be_restored_while_endpoint_is_a_merged_alias(tmp_path, monkeypatch):
+    store, case_id = make_store(tmp_path, monkeypatch)
+    store.save(case_id, "dns", "alpha.example.com", "192.0.2.10")
+    store.save(case_id, "dns", "beta.example.com", "192.0.2.11")
+    data = store.case(case_id)
+    source = next(item for item in data["entities"] if item["value"] == "alpha.example.com")
+    target = next(item for item in data["entities"] if item["value"] == "beta.example.com")
+    relation = next(item for item in data["relationships"] if item["source_id"] == source["id"])
+    merge = store.merge_entities(case_id, source["id"], target["id"])
+
+    with pytest.raises(ValueError, match="Undo the entity merge"):
+        store.set_relationship_active(case_id, relation["id"], True)
+    store.undo_entity_merge(case_id, merge["merge_id"])
+    restored = next(item for item in store.case(case_id)["relationships"] if item["id"] == relation["id"])
+    assert restored["is_active"] == 1
