@@ -237,7 +237,7 @@ def test_database_error_indicator_is_verified_only_when_the_same_signature_repea
         calls.append(url)
         stable = "<html><body>Product lookup returns a stable item record and detailed description.</body></html>"
         error = "<html><body>You have an error in your SQL syntax; check the MySQL manual.</body></html>"
-        body = error if len(calls) in (3, 6) else stable
+        body = error if len(calls) in (3, 4) else stable
         return {"status": 200, "content_type": "text/html", "body": body, "truncated": False}
 
     payload = json.loads(scan_sql_injection(
