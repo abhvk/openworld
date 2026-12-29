@@ -12,6 +12,7 @@ import subprocess
 import sys
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from openworld.config import DATA_DIR
 from openworld.services.url_crawler import normalize_http_url
 from openworld.daemon_executor import DaemonExecutor
 
@@ -51,11 +52,163 @@ class PlaywrightBrowser:
         self._closed = False
         self._last_analysis = None
         self._install_process = None
+        self._visible_mode = False
+        self._browser_engine = "not started"
+        self._last_response_status = None
+        self._request_failures = []
+        self._console_errors = []
+        self._profile_dir = DATA_DIR / "browser-profile"
 
     def _call(self, method, *args, timeout=50):
         if self._closed and method != "_shutdown_internal":
             raise RuntimeError("The OpenWorld browser is closed.")
         return self._pool.submit(getattr(self, method), *args).result(timeout=timeout)
+
+    def _launch_persistent_context(self):
+        """Launch a persistent profile, preferring branded Chrome in visible mode."""
+        self._profile_dir.mkdir(parents=True, exist_ok=True)
+        options = {
+            "viewport": self.VIEWPORT,
+            "ignore_https_errors": False,
+            "java_script_enabled": True,
+            "accept_downloads": False,
+            "service_workers": "block",
+        }
+
+        if self._visible_mode:
+            try:
+                context = self._playwright.chromium.launch_persistent_context(
+                    str(self._profile_dir),
+                    channel="chrome",
+                    headless=False,
+                    **options,
+                )
+                self._browser_engine = "Google Chrome (visible)"
+            except Exception as chrome_error:
+                try:
+                    context = self._playwright.chromium.launch_persistent_context(
+                        str(self._profile_dir),
+                        headless=False,
+                        **options,
+                    )
+                    self._browser_engine = "Playwright Chromium (visible)"
+                except Exception as chromium_error:
+                    raise RuntimeError(
+                        "Could not start a visible Chrome window. Install Google Chrome or "
+                        "run the Playwright Chromium installer. Chrome error: "
+                        + str(chrome_error)[:500]
+                        + " · Chromium error: "
+                        + str(chromium_error)[:700]
+                    ) from chromium_error
+        else:
+            try:
+                # The chromium channel selects the modern headless implementation,
+                # which is closer to regular Chrome than the legacy headless shell.
+                context = self._playwright.chromium.launch_persistent_context(
+                    str(self._profile_dir),
+                    channel="chromium",
+                    headless=True,
+                    **options,
+                )
+                self._browser_engine = "Playwright Chromium (new headless)"
+            except Exception:
+                context = self._playwright.chromium.launch_persistent_context(
+                    str(self._profile_dir),
+                    headless=True,
+                    **options,
+                )
+                self._browser_engine = "Playwright Chromium (headless)"
+        return context
+
+    def _install_chromium(self, cause):
+        """Install Playwright's bundled browser when no usable binary is present."""
+        installer = subprocess.Popen(
+            [sys.executable, "-m", "playwright", "install", "chromium"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        self._install_process = installer
+        try:
+            stdout, stderr = installer.communicate(timeout=240)
+        finally:
+            self._install_process = None
+        if installer.returncode:
+            detail = (stderr or stdout or "").strip()[-1200:]
+            raise RuntimeError(
+                "Could not install Playwright Chromium. Check the internet connection and retry. "
+                + detail
+            ) from cause
+
+    def _attach_page_diagnostics(self):
+        self._request_failures = []
+        self._console_errors = []
+
+        def on_request_failed(request):
+            try:
+                error = request.failure or "request failed"
+                item = self._safe_display_url(request.url) + " · " + str(error)[:180]
+                self._request_failures.append(item)
+                self._request_failures = self._request_failures[-10:]
+            except Exception:
+                pass
+
+        def on_console(message):
+            try:
+                if message.type == "error":
+                    self._console_errors.append(str(message.text)[:220])
+                    self._console_errors = self._console_errors[-8:]
+            except Exception:
+                pass
+
+        def on_page_error(error):
+            self._console_errors.append(("Page error: " + str(error))[:220])
+            self._console_errors = self._console_errors[-8:]
+
+        self._page.on("requestfailed", on_request_failed)
+        self._page.on("console", on_console)
+        self._page.on("pageerror", on_page_error)
+
+    @staticmethod
+    def _safe_display_url(value):
+        try:
+            parts = urlsplit(str(value))
+            query = urlencode([(key, "[redacted]") for key, _ in parse_qsl(parts.query, keep_blank_values=True)])
+            return urlunsplit((parts.scheme, parts.netloc, parts.path, query, ""))
+        except Exception:
+            return "(URL unavailable)"
+
+    @staticmethod
+    def _diagnostic_message(status, title="", body="", failures=None, visible_mode=False):
+        text = (str(title) + " " + str(body)).lower()
+        failures = failures or []
+        if status == 403:
+            return (
+                "The site returned HTTP 403 and denied this browser session. Try the visible Chrome "
+                "session or Open externally; OpenWorld does not bypass site access checks."
+            )
+        if status == 429:
+            return (
+                "The site returned HTTP 429 (rate limited). Stop retrying and wait before trying again, "
+                "or open the page in your regular browser."
+            )
+        if status in (401,):
+            return "The site requires sign-in. Use the visible Chrome session to sign in, or Open externally."
+        if status and status >= 500:
+            return f"The site returned HTTP {status}. This may be a temporary server-side problem."
+        if "challenge" in text or "verify you are" in text or "confirm it's you" in text:
+            return (
+                "The site is showing a verification or security challenge. Complete it manually in the "
+                "visible Chrome session or use Open externally."
+            )
+        if "log in to instagram" in text or "log in" in text and "instagram" in text:
+            return "Instagram is showing its login wall. Sign in manually using the visible Chrome session."
+        if failures and status is None:
+            return "The page did not complete navigation. Check the network failure details below."
+        if visible_mode:
+            return "Visible Chrome session. Sign-in and verification state is saved in the OpenWorld browser profile."
+        return ""
 
     def _ensure(self):
         if self._page is not None and not self._page.is_closed():
@@ -69,53 +222,26 @@ class PlaywrightBrowser:
 
         if self._playwright is None:
             self._playwright = sync_playwright().start()
+
         try:
-            self._browser = self._playwright.chromium.launch(headless=True)
+            self._context = self._launch_persistent_context()
         except Exception as first_error:
-            # The Python package is installed by requirements.txt. Chromium itself
-            # is a separate Playwright browser download, installed on first use.
+            # Missing bundled Chromium is repaired automatically. If the failure
+            # is a missing local Chrome installation, the fallback uses bundled Chromium.
             try:
-                installer = subprocess.Popen(
-                    [sys.executable, "-m", "playwright", "install", "chromium"],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-                self._install_process = installer
-                try:
-                    stdout, stderr = installer.communicate(timeout=240)
-                finally:
-                    self._install_process = None
-                installed = type("InstallResult", (), {
-                    "returncode": installer.returncode,
-                    "stdout": stdout,
-                    "stderr": stderr,
-                })()
-            except Exception as install_error:
+                self._install_chromium(first_error)
+                self._context = self._launch_persistent_context()
+            except Exception as retry_error:
                 raise RuntimeError(
-                    "Playwright Chromium is not installed and its first-run installation failed: "
-                    + str(install_error)
+                    "The OpenWorld Playwright browser could not start. "
+                    + str(retry_error)
                 ) from first_error
-            if installed.returncode:
-                detail = (installed.stderr or installed.stdout or "").strip()[-1200:]
-                raise RuntimeError(
-                    "Could not install Playwright Chromium. Check the internet connection and retry. "
-                    + detail
-                ) from first_error
-            self._browser = self._playwright.chromium.launch(headless=True)
 
-        self._context = self._browser.new_context(
-            viewport=self.VIEWPORT,
-            ignore_https_errors=False,
-            java_script_enabled=True,
-            accept_downloads=False,
-            service_workers="block",
-        )
-        self._page = self._context.new_page()
+        self._browser = None  # Persistent context owns the browser process.
+        self._page = self._context.pages[0] if self._context.pages else self._context.new_page()
         self._page.set_default_timeout(8000)
-        self._page.set_default_navigation_timeout(30000)
-
+        self._page.set_default_navigation_timeout(45000)
+        self._attach_page_diagnostics()
     @staticmethod
     def _normalise(raw_url: str) -> str:
         return normalize_http_url(str(raw_url or "").strip())
@@ -126,12 +252,32 @@ class PlaywrightBrowser:
     def _navigate_internal(self, raw_url: str):
         self._ensure()
         url = self._normalise(raw_url)
-        self._page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        self._last_response_status = None
+        self._request_failures = []
+        self._console_errors = []
+        response = None
+        try:
+            response = self._page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            if response is not None:
+                self._last_response_status = int(response.status)
+        except Exception as error:
+            # Some sites continue rendering after a navigation timeout. Return
+            # a diagnostic snapshot when a document actually reached the page.
+            if not self._page.url or self._page.url == "about:blank":
+                detail = str(error)
+                failures = " · ".join(self._request_failures[-3:])
+                raise RuntimeError(
+                    detail + (("\nNetwork details: " + failures) if failures else "")
+                ) from error
+            self._console_errors.append(("Navigation: " + str(error))[:220])
+
         if urlsplit(self._page.url).scheme.lower() not in ("http", "https"):
             raise ValueError("The page redirected outside HTTP(S); the navigation was blocked.")
-        self._page.wait_for_timeout(180)
+        try:
+            self._page.wait_for_timeout(450)
+        except Exception:
+            pass
         return self._snapshot_internal()
-
     def snapshot(self):
         return self._call("_snapshot_internal")
 
@@ -144,17 +290,40 @@ class PlaywrightBrowser:
                 "screenshot": "",
                 "analysis": self._empty_analysis(),
                 "can_back": False,
+                "browser_engine": self._browser_engine,
+                "visible_mode": self._visible_mode,
+                "http_status": None,
+                "diagnostic": "Enter a URL to begin.",
+                "request_failures": self._request_failures[-10:],
+                "console_errors": self._console_errors[-8:],
             }
         analysis = self._inspect_internal()
         shot = self._page.screenshot(type="jpeg", quality=68, animations="disabled")
+        body = ""
+        try:
+            body = self._page.locator("body").inner_text(timeout=1500)[:2500]
+        except Exception:
+            pass
+        diagnostic = self._diagnostic_message(
+            self._last_response_status,
+            analysis.get("title", ""),
+            body,
+            self._request_failures,
+            self._visible_mode,
+        )
         return {
             "url": self._page.url,
             "title": analysis.get("title", ""),
             "screenshot": "data:image/jpeg;base64," + base64.b64encode(shot).decode("ascii"),
             "analysis": analysis,
             "can_back": bool(self._page.evaluate("() => history.length > 1")),
+            "browser_engine": self._browser_engine,
+            "visible_mode": self._visible_mode,
+            "http_status": self._last_response_status,
+            "diagnostic": diagnostic,
+            "request_failures": self._request_failures[-10:],
+            "console_errors": self._console_errors[-8:],
         }
-
     @staticmethod
     def _empty_analysis():
         return {
@@ -392,6 +561,19 @@ class PlaywrightBrowser:
         self._page.wait_for_timeout(100)
         return self._snapshot_internal()
 
+    def set_visible_mode(self, enabled):
+        return self._call("_set_visible_mode_internal", bool(enabled), timeout=70)
+
+    def _set_visible_mode_internal(self, enabled):
+        if self._visible_mode == bool(enabled) and self._context is not None:
+            return self._snapshot_internal()
+        current_url = self._page.url if self._page and not self._page.is_closed() else ""
+        self._close_context_internal()
+        self._visible_mode = bool(enabled)
+        if current_url and current_url != "about:blank":
+            return self._navigate_internal(current_url)
+        return self._snapshot_internal()
+
     def prepare_sqli_scan(self, raw_url, selected_fields):
         return self._call("_prepare_sqli_internal", raw_url, selected_fields)
 
@@ -479,7 +661,7 @@ class PlaywrightBrowser:
         # navigation has returned, so Chromium is always torn down.
         self._pool.shutdown(wait=False, cancel_futures=False)
 
-    def _shutdown_internal(self):
+    def _close_context_internal(self):
         try:
             if self._context:
                 self._context.close()
@@ -490,9 +672,14 @@ class PlaywrightBrowser:
                 self._browser.close()
         except Exception:
             pass
+        self._page = self._context = self._browser = None
+
+    def _shutdown_internal(self):
+        self._close_context_internal()
         try:
             if self._playwright:
                 self._playwright.stop()
         except Exception:
             pass
-        self._page = self._context = self._browser = self._playwright = None
+        self._playwright = None
+
