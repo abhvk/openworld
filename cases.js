@@ -974,6 +974,7 @@ $("addcase").onclick = async () => {
   await loadCases(id);
   if (!$("cases").hidden) loadCase();
   if (!$("intelligence").hidden) loadEntityIntelligence();
+  if (!$("changes").hidden && typeof window.loadChangeHistory === "function") loadChangeHistory();
   if (!$("browser").hidden && typeof window.refreshBrowserCasePanel === "function") {
     window.refreshBrowserCasePanel();
   }
