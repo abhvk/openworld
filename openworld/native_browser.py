@@ -234,6 +234,7 @@ class NativeBrowserWidget(QWidget):
         settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows, True)
         settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, False)
         settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False)
+        settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, False)
         settings.setAttribute(QWebEngineSettings.WebAttribute.PluginsEnabled, False)
         self.profile.downloadRequested.connect(self._download_requested)
 
@@ -541,6 +542,7 @@ class NativeBrowserWidget(QWidget):
         view = self._current_view()
         if view:
             self._sync_toolbar(view)
+            self.zoom_reset_button.setText(f"{round(view.zoomFactor() * 100)}%")
             self._inspect_view(view)
         self._update_nav_buttons()
 
