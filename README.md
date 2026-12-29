@@ -16,6 +16,9 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 - Investigation cases, saved findings, table-first case explorer, optional relationship graph and HTML report export
 - Case evidence vault with compressed immutable snapshots, SHA-256 integrity checks, source metadata and collection timestamps
 - Automatic case entity register for domains, IP addresses, URLs and email addresses, with evidence-linked relationships and an activity audit trail
+- Dedicated Entity Intelligence workspace with searchable entity and relationship registers, direct evidence provenance drill-down and focused one-hop graph exploration
+- Entity observation counts and supporting-evidence links, including a compatibility backfill for evidence collected before this update
+- URL hand-offs between Lookup, the persistent Chromium Browser and SQLi, including page-level actions from saved crawl results
 - Native, tabbed Chromium browser with its own persistent OpenWorld profile, bookmarks, history, downloads and find-in-page
 - Browser DOM inventory for forms and controls, plus case-pinned word highlighting and linked-URL inspection
 - Optional local Tor SOCKS proxy configuration for onion addresses in the native browser
@@ -30,7 +33,7 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 2. Open the repository root: the folder that directly contains both app_shell.html and main.py. A GitHub ZIP extracts into an outer openworld-main folder; open that inner folder, not its parent.
 3. Install dependencies: python -m pip install -r requirements.txt.
 4. Run python main.py. The launcher resolves its own folder, so it can also be started from a shortcut or another working directory.
-5. The native browser uses Qt WebEngine bundled with PySide6. On first SQLi page inspection, OpenWorld installs the separate Playwright Chromium runtime if it is missing; this requires an internet connection.
+5. The visible Browser uses Qt WebEngine's Chromium engine bundled with PySide6. SQLi form inventory uses a separate, isolated Chromium instance managed by Playwright; on first inspection OpenWorld installs that Chromium runtime if missing. Both in-app browser paths use Chromium, while bounded SQLi probe requests remain isolated from page cookies and browser authentication.
 
 `app_shell.html` is the canonical application shell loaded by Qt. `index.html` is retained as a tiny redirect for older installed launchers that still validate that legacy filename; it is not loaded by the current desktop host.
 
@@ -54,7 +57,7 @@ Use the application for public information and systems you own or are explicitly
 
 ## Native browser
 
-The Browser workspace is an OpenWorld-owned Qt WebEngine/Chromium browser, rendered in the central workspace while the left OpenWorld navigation and case panel remain visible. It does not launch Google Chrome and does not use screenshots for page interaction. It supports multiple tabs, selectable address-bar search engines, bookmarks, history, downloads, find-in-page, zoom, and a live DOM inspector. The search-engine selector supports DuckDuckGo, Google, Bing, Brave and Startpage. The browser settings button immediately left of Go controls same-host filtering, URL sorting, a 50–500 page search limit and optional bounded parallel link search. Enter text in the Search linked pages box in the inspector to search page content across discovered links; when parallel mode is enabled, up to eight pages are loaded concurrently through the browser profile and matching snippets are listed. Browser cookies and storage are held in a dedicated OpenWorld profile, separate from the application shell and the user's everyday browser profiles.
+The Browser workspace is an OpenWorld-owned Qt WebEngine/Chromium browser, rendered in the central workspace while the left OpenWorld navigation and case panel remain visible. It does not launch the user's default browser and does not use screenshots for page interaction. The Browser toolbar can send the current HTTP(S) page to Lookup or SQLi; Lookup and SQLi can in turn open a URL in this Chromium workspace. It supports multiple tabs, selectable address-bar search engines, bookmarks, history, downloads, find-in-page, zoom, and a live DOM inspector. The search-engine selector supports DuckDuckGo, Google, Bing, Brave and Startpage. The browser settings button immediately left of Go controls same-host filtering, URL sorting, a 50–500 page search limit and optional bounded parallel link search. Enter text in the Search linked pages box in the inspector to search page content across discovered links; when parallel mode is enabled, up to eight pages are loaded concurrently through the browser profile and matching snippets are listed. Browser cookies and storage are held in a dedicated OpenWorld profile, separate from the application shell and the user's everyday browser profiles.
 
 Only the local application shell receives the Python bridge. Remote pages in the native browser use a separate WebEngine profile and do not receive the privileged application bridge. The SQLi Tester still uses Playwright for bounded, isolated form inventory; it no longer displays screenshots.
 
@@ -66,7 +69,7 @@ OpenWorld does not bundle or start Tor. The proxy setting applies to the native 
 
 ## SQL injection testing
 
-The SQLi Tester requires an explicit authorization acknowledgement and accepts an HTTP(S) page URL with or without query parameters. Use **Load & inspect** to open the page in Playwright and inventory its forms and controls before testing. The inventory reports form count, method, action, input count, visible and hidden inputs, input type, labels, required/disabled flags and whether a field is eligible for testing. Field values are not read or displayed.
+The SQLi Tester requires an explicit authorization acknowledgement and accepts an HTTP(S) page URL with or without query parameters. Use **Load & inspect** to open the page in its isolated Chromium inspection context and inventory its forms and controls before testing. The page URL can also be sent to the persistent Browser or back to Lookup. The inventory reports form count, method, action, input count, visible and hidden inputs, input type, labels, required/disabled flags and whether a field is eligible for testing. Field values are not read or displayed.
 
 URL query parameters can be tested directly. For a page without query parameters, the user may select up to five visible, named fields from one same-origin GET form. OpenWorld constructs requests with neutral placeholders; it does not reuse the live values typed into the page. POST forms, cross-origin forms, hidden fields, sensitive token/session/password fields and unsupported input types remain inventory-only. No form is submitted by the SQLi scanner. If no query parameters or eligible GET fields are selected, the scan is accepted and performs only a baseline GET request.
 
@@ -78,7 +81,7 @@ A reported indicator is not proof of exploitability; confirm it manually in a co
 
 The Lookup field accepts a domain, IP address or full HTTP(S) URL, including a path and all query parameters. OpenWorld splits the URL into scheme, host, port, path and query values. Domain/IP tools use the hostname; HTTP headers and URL crawling use the complete URL. URL crawling follows same-origin HTML links to a maximum depth of three and a maximum of 40 pages. It is GET-only, does not submit forms or use authentication, and does not follow links to other origins. Some sites assign side effects to GET URLs, so crawl only systems you are authorized to inspect.
 
-Each case can store pinned words or phrases. Open the **Pinned words** item in the left sidebar (or use the panel at the top of Case map), select an active case, enter a word or phrase and choose **Pin word**. OpenWorld checks these against the saved HTML source and extracted page text for all crawled pages in that case. Adding a new pinned term rechecks existing crawls; matching pages are highlighted in the case page list and on the relationship map. Pinned terms and page HTML remain in the existing case database. Case exports include highlighted matches.
+Each case can store pinned words or phrases. Open the **Pinned words** item in the left sidebar (or use the panel at the top of Case map), select an active case, enter a word or phrase and choose **Pin word**. OpenWorld checks these against the saved HTML source and extracted page text for all crawled pages in that case. Open **Entity Intelligence** to review the case's entities and evidence-backed relations in searchable tables. Select an entity to inspect its supporting snapshots and connected evidence; the graph shows only that entity's direct neighbours, with zoom controls. The entity and relationship tables remain the primary view for large investigations. Adding a new pinned term rechecks existing crawls; matching pages are highlighted in the case page list and on the relationship map. Pinned terms and page HTML remain in the existing case database. Case exports include highlighted matches.
 
 ## Updates
 
