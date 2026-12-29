@@ -1,0 +1,170 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from threading import Event, RLock, BoundedSemaphore
+from uuid import uuid4
+from .db import connection, initialize
+
+class JobManager:
+    MAX_OUTSTANDING = 40
+
+    def __init__(self, runner):
+        self.runner = runner
+        self.lock = RLock()
+        self.slots = BoundedSemaphore(self.MAX_OUTSTANDING)
+        self.events = {}
+        self.futures = {}
+        self.scheduled = set()
+        self.io_pool = ThreadPoolExecutor(max_workers=12, thread_name_prefix="ow-io")
+        self.browser_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ow-browser")
+        self.cpu_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ow-cpu")
+        initialize()
+        with connection() as db:
+            db.execute("UPDATE jobs SET status='queued', progress=0, error='', updated_at=? WHERE status IN ('running','cancelling')", (self._now(),))
+            queued = db.execute("SELECT id FROM jobs WHERE status='queued' ORDER BY created_at LIMIT ?", (self.MAX_OUTSTANDING,)).fetchall()
+        for row in queued:
+            if self.slots.acquire(blocking=False):
+                self._dispatch(row["id"])
+
+    @staticmethod
+    def _now():
+        return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    def submit(self, tool, target, case_id=0):
+        if not self.slots.acquire(blocking=False):
+            raise RuntimeError("The background queue is full. Wait for active jobs to finish.")
+        job_id, now = uuid4().hex, self._now()
+        try:
+            with connection() as db:
+                db.execute("INSERT INTO jobs(id,tool,target,case_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                           (job_id, tool, target, int(case_id or 0), "queued", now, now))
+                db.execute("INSERT INTO job_events(job_id,status,message,created_at) VALUES(?,?,?,?)",
+                           (job_id, "queued", "Added to background queue", now))
+            self._dispatch(job_id)
+            return self.get(job_id)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def _dispatch(self, job_id, reserved=False):
+        if not reserved:
+            with self.lock:
+                self.scheduled.add(job_id)
+        with connection() as db:
+            row = db.execute("SELECT tool FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            with self.lock:
+                self.scheduled.discard(job_id)
+            self.slots.release()
+            return
+        pool = self.browser_pool if row["tool"] == "page" else self.io_pool
+        event, gate = self.events.setdefault(job_id, Event()), Event()
+        try:
+            future = pool.submit(self._execute_after_gate, job_id, event, gate)
+            with self.lock:
+                self.futures[job_id] = future
+            gate.set()
+        except Exception:
+            with self.lock:
+                self.scheduled.discard(job_id)
+            self.slots.release()
+            raise
+
+    def _execute_after_gate(self, job_id, cancelled, gate):
+        gate.wait()
+        self._execute(job_id, cancelled)
+
+    def _set(self, job_id, status=None, progress=None, output=None, error=None, message=""):
+        now = self._now()
+        with connection() as db:
+            fields, values = ["updated_at=?"], [now]
+            if status is not None:
+                fields.append("status=?"); values.append(status)
+            if progress is not None:
+                fields.append("progress=?"); values.append(max(0, min(100, int(progress))))
+            if output is not None:
+                fields.append("output=?"); values.append(str(output))
+            if error is not None:
+                fields.append("error=?"); values.append(str(error))
+            values.append(job_id)
+            db.execute("UPDATE jobs SET " + ", ".join(fields) + " WHERE id=?", values)
+            if status is not None or message:
+                db.execute("INSERT INTO job_events(job_id,status,message,created_at) VALUES(?,?,?,?)",
+                           (job_id, status or "progress", message, now))
+
+    def _dispatch_next(self):
+        if not self.slots.acquire(blocking=False):
+            return
+        with connection() as db:
+            queued = db.execute("SELECT id FROM jobs WHERE status='queued' ORDER BY created_at LIMIT ?", (self.MAX_OUTSTANDING,)).fetchall()
+        next_id = None
+        with self.lock:
+            for row in queued:
+                if row["id"] not in self.scheduled:
+                    next_id = row["id"]
+                    self.scheduled.add(next_id)
+                    break
+        if next_id:
+            self._dispatch(next_id, reserved=True)
+        else:
+            self.slots.release()
+
+    def _execute(self, job_id, cancelled):
+        try:
+            with connection() as db:
+                row = db.execute("SELECT tool,target,case_id FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if not row:
+                return
+            if cancelled.is_set():
+                self._set(job_id, status="cancelled", message="Cancelled before execution")
+                return
+            self._set(job_id, status="running", progress=1, message="Worker started")
+            result = self.runner(row["tool"], row["target"], row["case_id"], cancelled)
+            if cancelled.is_set():
+                self._set(job_id, status="cancelled", message="Cancellation acknowledged")
+            else:
+                self._set(job_id, status="completed", progress=100, output=result, message="Completed")
+        except Exception as exc:
+            self._set(job_id, status="failed", error=str(exc), message="Execution failed")
+        finally:
+            with self.lock:
+                self.events.pop(job_id, None)
+                self.futures.pop(job_id, None)
+                self.scheduled.discard(job_id)
+            self.slots.release()
+            self._dispatch_next()
+
+    def get(self, job_id):
+        with connection() as db:
+            row = db.execute("SELECT id,tool,target,case_id,status,progress,output,error,created_at,updated_at FROM jobs WHERE id=?", (job_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list(self, limit=50):
+        with connection() as db:
+            rows = db.execute("SELECT id,tool,target,case_id,status,progress,output,error,created_at,updated_at FROM jobs ORDER BY created_at DESC LIMIT ?",
+                              (max(1, min(int(limit), 100)),)).fetchall()
+        return [dict(row) for row in rows]
+
+    def cancel(self, job_id):
+        with self.lock:
+            event, future = self.events.get(job_id), self.futures.get(job_id)
+        job = self.get(job_id)
+        if not job or job["status"] not in ("queued", "running", "cancelling"):
+            return job
+        if event:
+            event.set()
+        if future and future.cancel():
+            self._set(job_id, status="cancelled", message="Cancelled while queued")
+            with self.lock:
+                self.events.pop(job_id, None)
+                self.futures.pop(job_id, None)
+                self.scheduled.discard(job_id)
+            self.slots.release()
+            self._dispatch_next()
+        else:
+            self._set(job_id, status="cancelling", message="Cancellation requested; current operation will finish or time out")
+        return self.get(job_id)
+
+    def close(self):
+        self.io_pool.shutdown(wait=False, cancel_futures=True)
+        self.browser_pool.shutdown(wait=False, cancel_futures=True)
+        self.cpu_pool.shutdown(wait=False, cancel_futures=True)
