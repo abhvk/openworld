@@ -222,3 +222,41 @@ def test_playwright_inventory_only_marks_safe_same_origin_get_inputs():
     assert form["safe_get_candidate"] is False
     assert "redacted" in form["action_display"]
     assert "private" not in form["action_display"]
+
+
+
+def test_browser_diagnoses_instagram_login_wall_and_http_blocks():
+    from openworld.services.browser import PlaywrightBrowser
+
+    login = PlaywrightBrowser._diagnostic_message(
+        200,
+        "Instagram",
+        "Log in or sign up to see photos and videos from friends.",
+        [],
+        False,
+        "https://www.instagram.com/",
+    )
+    blocked = PlaywrightBrowser._diagnostic_message(
+        403,
+        "Forbidden",
+        "Access denied",
+        [],
+        False,
+        "https://www.instagram.com/",
+    )
+
+    assert "sign-in wall" in login
+    assert "HTTP 403" in blocked
+    assert "does not bypass" in blocked
+
+
+def test_browser_diagnostic_url_redacts_query_values():
+    from openworld.services.browser import PlaywrightBrowser
+
+    safe = PlaywrightBrowser._safe_display_url(
+        "https://www.instagram.com/accounts/login/?next=%2Fprivate&token=abc123"
+    )
+
+    assert "abc123" not in safe
+    assert "private" not in safe
+    assert "%5Bredacted%5D" in safe

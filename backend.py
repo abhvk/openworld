@@ -305,6 +305,10 @@ class Api(Cases):
         )
         return self.jobs.submit("sqli", spec, int(case_id or 0))
 
+    def browser_set_visible_mode(self, enabled):
+        """Switch between headless inspection and a visible, persistent browser session."""
+        return self.browser.set_visible_mode(bool(enabled))
+
     def browser_snapshot(self):
         return self.browser.snapshot()
 

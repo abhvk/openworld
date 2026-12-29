@@ -104,7 +104,16 @@
           <button id="browser-open-external" type="button">Open externally</button>
           <button id="browser-use-lookup" type="button">Use Lookup URL</button>
         </div>
-        <p class="browser-note">Pages run in an isolated Playwright Chromium session. Click the page image to interact, use the mouse wheel to scroll, and press keys while the viewer is focused. Chromium is installed automatically on first use.</p>
+        <label class="browser-mode-toggle">
+          <input id="browser-visible-mode" type="checkbox">
+          Use visible Chrome window for sign-in and verification
+        </label>
+        <p class="browser-note">Use visible Chrome mode for sites such as Instagram that need a normal browser session. It opens a separate Chrome window with a dedicated OpenWorld profile. Sign in or complete any verification manually, then return here and press Reload; the session is saved between OpenWorld launches.</p>
+        <div id="browser-diagnostic" class="browser-diagnostic" hidden></div>
+        <details id="browser-diagnostic-details" class="browser-diagnostic-details" hidden>
+          <summary>Browser and network diagnostics</summary>
+          <pre id="browser-diagnostic-log"></pre>
+        </details>
         <div id="browser-surface" class="browser-surface" tabindex="0" aria-label="Playwright browser page">
           <img id="browser-shot" alt="Live Playwright browser page. Navigate to a URL to begin.">
         </div>
