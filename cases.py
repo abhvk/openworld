@@ -21,7 +21,13 @@ def _prepare_database():
     database.parent.mkdir(parents=True, exist_ok=True)
     with _MIGRATION_LOCK:
         legacy = Path(LEGACY_DB)
-        if database.exists() or not legacy.is_file() or legacy.resolve() == database.resolve():
+        if database.exists():
+            with sqlite3.connect(database, timeout=15) as check:
+                result = check.execute("PRAGMA quick_check").fetchone()
+            if not result or result[0] != "ok":
+                raise sqlite3.DatabaseError("The persistent case database failed its integrity check.")
+            return
+        if not legacy.is_file() or legacy.resolve() == database.resolve():
             return
         temporary = database.with_suffix(database.suffix + ".migrating")
         shutil.copy2(legacy, temporary)
