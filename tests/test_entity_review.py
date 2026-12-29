@@ -225,3 +225,34 @@ def test_legacy_entity_and_relationship_tables_receive_review_columns(tmp_path):
         assert {"verification_status", "verification_note", "verification_updated_at", "is_active", "removed_at", "origin"} <= relation_columns
         indexes = {row[1] for row in db.execute("PRAGMA index_list(relationships)")}
         assert "idx_relationships_case_active" in indexes
+
+
+def test_new_observations_for_a_merged_alias_attach_to_canonical_entity(tmp_path, monkeypatch):
+    store, case_id = make_store(tmp_path, monkeypatch)
+    store.save(case_id, "dns", "alpha.example.com", "192.0.2.10")
+    store.save(case_id, "dns", "beta.example.com", "192.0.2.11")
+    data = store.case(case_id)
+    source = next(item for item in data["entities"] if item["value"] == "alpha.example.com")
+    target = next(item for item in data["entities"] if item["value"] == "beta.example.com")
+    original_source_count = source["observations"]
+    store.merge_entities(case_id, source["id"], target["id"])
+
+    store.save(case_id, "dns", "alpha.example.com", "192.0.2.12")
+    refreshed = store.case(case_id)
+    alias = next(item for item in refreshed["entities"] if item["id"] == source["id"])
+    canonical = next(item for item in refreshed["entities"] if item["id"] == target["id"])
+    assert alias["observations"] == original_source_count
+    assert canonical["observations"] == 2
+    assert canonical["evidence_count"] == 3
+
+
+def test_canonical_entity_with_existing_aliases_cannot_be_merged_away(tmp_path, monkeypatch):
+    store, case_id = make_store(tmp_path, monkeypatch)
+    store.save(case_id, "dns", "alpha.example.com", "192.0.2.10")
+    store.save(case_id, "dns", "beta.example.com", "192.0.2.11")
+    store.save(case_id, "dns", "gamma.example.com", "192.0.2.12")
+    data = store.case(case_id)
+    entities = {item["value"]: item for item in data["entities"]}
+    store.merge_entities(case_id, entities["alpha.example.com"]["id"], entities["beta.example.com"]["id"])
+    with pytest.raises(ValueError, match="already has merged aliases"):
+        store.merge_entities(case_id, entities["beta.example.com"]["id"], entities["gamma.example.com"]["id"])
