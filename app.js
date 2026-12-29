@@ -243,6 +243,9 @@ function show(view, focusId = "") {
   if (view === "intelligence" && typeof window.loadEntityIntelligence === "function") {
     window.loadEntityIntelligence();
   }
+  if (view === "changes" && typeof window.loadChangeHistory === "function") {
+    window.loadChangeHistory();
+  }
   if (view === "cases") {
     loadCase().then(() => {
       if (focusId) {
