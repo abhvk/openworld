@@ -736,6 +736,12 @@ def merge_entities(db, case_id: int, source_entity_id: int, target_entity_id: in
         raise ValueError("Only entities of the same type can be merged.")
     if source["merged_into_id"] or target["merged_into_id"]:
         raise ValueError("Only unmerged entities can be merged. Undo the previous merge first.")
+    existing_alias = db.execute(
+        "SELECT 1 FROM entities WHERE case_id=? AND merged_into_id=? LIMIT 1",
+        (int(case_id), source_id),
+    ).fetchone()
+    if existing_alias:
+        raise ValueError("This canonical entity already has merged aliases. Merge into it, or undo its earlier merges first.")
     merged_at = now_text()
     source_status = str(source["verification_status"] or "unverified")
     source_note = str(source["verification_note"] or "")
