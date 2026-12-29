@@ -184,3 +184,44 @@ def test_relationship_status_and_merge_operations_are_audited(tmp_path, monkeypa
     events = store.case(case_id)["events"]
     kinds = {item["event_type"] for item in events}
     assert {"entity_reviewed", "relationship_reviewed", "entities_merged"} <= kinds
+
+
+def test_legacy_entity_and_relationship_tables_receive_review_columns(tmp_path):
+    import sqlite3
+    from openworld.case_intelligence import ensure_schema
+
+    database = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(database) as db:
+        db.executescript("""
+            CREATE TABLE entities (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                case_id INTEGER NOT NULL,
+                entity_type TEXT NOT NULL,
+                value TEXT NOT NULL,
+                normalized_value TEXT NOT NULL,
+                first_seen TEXT NOT NULL,
+                last_seen TEXT NOT NULL,
+                observations INTEGER NOT NULL DEFAULT 1,
+                attributes_json TEXT NOT NULL DEFAULT '{}',
+                UNIQUE(case_id, entity_type, normalized_value)
+            );
+            CREATE TABLE relationships (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                case_id INTEGER NOT NULL,
+                source_entity_id INTEGER NOT NULL,
+                target_entity_id INTEGER NOT NULL,
+                relationship_type TEXT NOT NULL,
+                evidence_id INTEGER NOT NULL,
+                confidence REAL NOT NULL DEFAULT 0.75,
+                created_at TEXT NOT NULL,
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                UNIQUE(case_id,source_entity_id,target_entity_id,relationship_type,evidence_id)
+            );
+        """)
+        ensure_schema(db)
+        entity_columns = {row[1] for row in db.execute("PRAGMA table_info(entities)")}
+        relation_columns = {row[1] for row in db.execute("PRAGMA table_info(relationships)")}
+        assert {"verification_status", "verification_note", "verification_updated_at", "merged_into_id"} <= entity_columns
+        assert {"verification_status", "verification_note", "verification_updated_at", "is_active", "removed_at", "origin"} <= relation_columns
+        indexes = {row[1] for row in db.execute("PRAGMA index_list(relationships)")}
+        assert "idx_relationships_case_active" in indexes
