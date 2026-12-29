@@ -50,6 +50,7 @@ class PlaywrightBrowser:
         self._page = None
         self._closed = False
         self._last_analysis = None
+        self._install_process = None
 
     def _call(self, method, *args, timeout=50):
         if self._closed and method != "_shutdown_internal":
@@ -74,14 +75,23 @@ class PlaywrightBrowser:
             # The Python package is installed by requirements.txt. Chromium itself
             # is a separate Playwright browser download, installed on first use.
             try:
-                installed = subprocess.run(
+                installer = subprocess.Popen(
                     [sys.executable, "-m", "playwright", "install", "chromium"],
-                    capture_output=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
                     text=True,
-                    timeout=240,
-                    check=False,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
+                self._install_process = installer
+                try:
+                    stdout, stderr = installer.communicate(timeout=240)
+                finally:
+                    self._install_process = None
+                installed = type("InstallResult", (), {
+                    "returncode": installer.returncode,
+                    "stdout": stdout,
+                    "stderr": stderr,
+                })()
             except Exception as install_error:
                 raise RuntimeError(
                     "Playwright Chromium is not installed and its first-run installation failed: "
@@ -244,10 +254,16 @@ class PlaywrightBrowser:
         page_url = analysis.get("url", "")
         for form in analysis.get("forms_detail", []):
             same_origin = _same_origin(page_url, form.get("action", ""))
+            sensitive_hidden_count = sum(
+                1 for field in form.get("fields", [])
+                if field.get("type") == "hidden" and SENSITIVE_NAME.search(field.get("name", ""))
+            )
+            form["sensitive_hidden_count"] = sensitive_hidden_count
             safe_form = (
                 form.get("method") == "GET"
                 and same_origin
                 and not form.get("required_hidden_count")
+                and not sensitive_hidden_count
             )
             form["same_origin"] = same_origin
             form["safe_get_candidate"] = safe_form
@@ -270,8 +286,8 @@ class PlaywrightBrowser:
                     field["test_note"] = "Different origin; inspection only."
                 elif form.get("method") != "GET":
                     field["test_note"] = "POST or other method; not auto-submitted."
-                elif form.get("required_hidden_count"):
-                    field["test_note"] = "Required hidden field present; inspection only."
+                elif form.get("required_hidden_count") or form.get("sensitive_hidden_count"):
+                    field["test_note"] = "Hidden token/session-like field present; inspection only."
                 elif SENSITIVE_NAME.search(name):
                     field["test_note"] = "Sensitive token/session-like field; excluded from testing."
                 elif field_type not in TESTABLE_TYPES:
@@ -421,11 +437,23 @@ class PlaywrightBrowser:
         if self._closed:
             return
         self._closed = True
+        installer = self._install_process
+        if installer is not None and installer.poll() is None:
+            try:
+                installer.terminate()
+                installer.wait(timeout=2)
+            except Exception:
+                try:
+                    installer.kill()
+                except Exception:
+                    pass
         try:
             self._pool.submit(self._shutdown_internal).result(timeout=3)
         except Exception:
             pass
-        self._pool.shutdown(wait=False, cancel_futures=True)
+        # Do not cancel the queued close callback: it must run after an in-flight
+        # navigation has returned, so Chromium is always torn down.
+        self._pool.shutdown(wait=False, cancel_futures=False)
 
     def _shutdown_internal(self):
         try:
