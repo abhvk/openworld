@@ -1,4 +1,11 @@
 const browserPage = { snapshot: null, busy: false };
+const browserInteraction = { queue: [], timer: null, running: false };
+
+function clearBrowserInteractionQueue() {
+  browserInteraction.queue = [];
+  if (browserInteraction.timer !== null) clearTimeout(browserInteraction.timer);
+  browserInteraction.timer = null;
+}
 
 function normalizeBrowserUrl(raw) {
   let value = String(raw || "").trim();
@@ -120,14 +127,15 @@ function applyBrowserSnapshot(snapshot) {
   $("browser-forward").disabled = false;
 }
 
-function showBrowserError(error) {
-  browserSetStatus("Browser error: " + error.message);
+function showBrowserError(error, prefix = "Browser error") {
+  browserSetStatus(prefix + ": " + error.message);
   $("browser-diagnostic").textContent = error.message;
   $("browser-diagnostic").hidden = false;
 }
 
 async function withBrowserAction(action, statusText) {
   if (browserPage.busy) return;
+  clearBrowserInteractionQueue();
   browserPage.busy = true;
   if (statusText) browserSetStatus(statusText);
   try {
@@ -179,12 +187,12 @@ async function setVisibleBrowserMode(enabled) {
     toggle.checked = !enabled;
     return;
   }
+  clearBrowserInteractionQueue();
   browserPage.busy = true;
   toggle.disabled = true;
   browserSetStatus(enabled ? "Starting visible Chrome session..." : "Switching to headless browser...");
   try {
     const snapshot = await window.pywebview.api.browser_set_visible_mode(enabled);
-    localStorage.setItem("openworld-browser-visible", enabled ? "true" : "false");
     applyBrowserSnapshot(snapshot);
     browserSetStatus(enabled
       ? "Visible browser ready. Sign in manually where required."
@@ -201,12 +209,9 @@ async function setVisibleBrowserMode(enabled) {
 $("browser-visible-mode").onchange = () =>
   setVisibleBrowserMode($("browser-visible-mode").checked);
 
-window.addEventListener("pywebviewready", () => {
-  if (localStorage.getItem("openworld-browser-visible") === "true") {
-    $("browser-visible-mode").checked = true;
-    setVisibleBrowserMode(true);
-  }
-});
+// Older builds remembered visible mode and could launch Chrome on the next app start.
+// Remove that preference: a separate Chrome window must now be opened manually.
+try { localStorage.removeItem("openworld-browser-visible"); } catch (_) {}
 $("browser-open-external").onclick = async () => {
   const url = $("browser-address").value.trim();
   try {
@@ -225,46 +230,98 @@ $("browser-use-lookup").onclick = () => {
   navigateBrowser(target);
 };
 
-const browserSurface = $("browser-surface");
-browserSurface.addEventListener("click", event => {
-  if (!browserPage.snapshot?.screenshot || browserPage.busy) return;
-  const rect = $("browser-shot").getBoundingClientRect();
-  const x = event.clientX - rect.left;
-  const y = event.clientY - rect.top;
+function scheduleBrowserInteraction(delay = 35) {
+  if (browserInteraction.timer !== null || browserInteraction.running) return;
+  browserInteraction.timer = setTimeout(() => {
+    browserInteraction.timer = null;
+    flushBrowserInteractions();
+  }, delay);
+}
+
+function enqueueBrowserInteraction(action) {
+  if (!browserPage.snapshot?.screenshot) return;
+  if (browserPage.busy && !browserInteraction.running) return;
+
+  const previous = browserInteraction.queue[browserInteraction.queue.length - 1];
+  if (previous && action.type === "scroll" && previous.type === "scroll") {
+    previous.delta_x = Math.max(-2400, Math.min(2400, previous.delta_x + action.delta_x));
+    previous.delta_y = Math.max(-2400, Math.min(2400, previous.delta_y + action.delta_y));
+  } else if (previous && action.type === "type" && previous.type === "type" &&
+      (previous.text.length + action.text.length) <= 1000) {
+    previous.text += action.text;
+  } else {
+    browserInteraction.queue.push(action);
+  }
+  scheduleBrowserInteraction();
+}
+
+async function flushBrowserInteractions() {
+  if (browserInteraction.running || !browserInteraction.queue.length) return;
+  if (browserPage.busy) {
+    scheduleBrowserInteraction(60);
+    return;
+  }
+
+  const batch = browserInteraction.queue.splice(0, 40);
+  if (!batch.length) return;
+  const initialUrl = browserPage.snapshot?.url || "";
+  browserInteraction.running = true;
   browserPage.busy = true;
   browserSetStatus("Interacting with page...");
-  window.pywebview.api.browser_click(x, y, rect.width, rect.height)
-    .then(snapshot => applyBrowserSnapshot(snapshot))
-    .catch(error => browserSetStatus("Page interaction failed: " + error.message))
-    .finally(() => { browserPage.busy = false; });
+  try {
+    const snapshot = await window.pywebview.api.browser_interact(batch);
+    applyBrowserSnapshot(snapshot);
+    if (snapshot.page_navigated || (initialUrl && snapshot.url && initialUrl !== snapshot.url)) {
+      // Coordinates queued against the old screenshot are unsafe after navigation.
+      browserInteraction.queue = [];
+    }
+    if (snapshot.interaction_errors?.length) {
+      showBrowserError(new Error(snapshot.interaction_errors.join(" · ")), "Page interaction failed");
+    }
+  } catch (error) {
+    showBrowserError(error, "Page interaction failed");
+  } finally {
+    browserPage.busy = false;
+    browserInteraction.running = false;
+    if (browserInteraction.queue.length) scheduleBrowserInteraction(15);
+  }
+}
+
+const browserSurface = $("browser-surface");
+browserSurface.addEventListener("click", event => {
+  if (!browserPage.snapshot?.screenshot) return;
+  const image = $("browser-shot");
+  const rect = image.getBoundingClientRect();
+  if (!image.naturalWidth || !image.naturalHeight || !rect.width || !rect.height) return;
+  if (event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom) return;
+
+  // Map the visible image coordinates to the screenshot's intrinsic pixels.
+  // The service then maps those pixels to the Playwright CSS viewport.
+  const x = (event.clientX - rect.left) * image.naturalWidth / rect.width;
+  const y = (event.clientY - rect.top) * image.naturalHeight / rect.height;
+  browserSurface.focus({ preventScroll: true });
+  enqueueBrowserInteraction({
+    type: "click", x, y,
+    width: image.naturalWidth, height: image.naturalHeight
+  });
 });
 browserSurface.addEventListener("wheel", event => {
-  if (!browserPage.snapshot?.screenshot || browserPage.busy) return;
+  if (!browserPage.snapshot?.screenshot) return;
   event.preventDefault();
-  browserPage.busy = true;
-  window.pywebview.api.browser_scroll(event.deltaX, event.deltaY)
-    .then(snapshot => applyBrowserSnapshot(snapshot))
-    .catch(error => browserSetStatus("Scroll failed: " + error.message))
-    .finally(() => { browserPage.busy = false; });
+  enqueueBrowserInteraction({
+    type: "scroll", delta_x: event.deltaX, delta_y: event.deltaY
+  });
 }, { passive: false });
 browserSurface.addEventListener("keydown", event => {
-  if (!browserPage.snapshot?.screenshot || browserPage.busy) return;
+  if (!browserPage.snapshot?.screenshot) return;
   if (event.ctrlKey || event.altKey || event.metaKey) return;
   if (event.key.length === 1) {
     event.preventDefault();
-    browserPage.busy = true;
-    window.pywebview.api.browser_type(event.key)
-      .then(snapshot => applyBrowserSnapshot(snapshot))
-      .catch(error => browserSetStatus("Typing failed: " + error.message))
-      .finally(() => { browserPage.busy = false; });
-  } else if (["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Delete", "Home", "End", "PageUp", "PageDown", "Space"].includes(event.key)) {
+    enqueueBrowserInteraction({ type: "type", text: event.key });
+  } else if (["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Delete", "Home", "End", "PageUp", "PageDown"].includes(event.key)) {
     event.preventDefault();
-    browserPage.busy = true;
-    const key = event.key === " " ? "Space" : event.key;
-    window.pywebview.api.browser_press(key)
-      .then(snapshot => applyBrowserSnapshot(snapshot))
-      .catch(error => browserSetStatus("Key action failed: " + error.message))
-      .finally(() => { browserPage.busy = false; });
+    enqueueBrowserInteraction({ type: "press", key: event.key });
   }
 });
 
