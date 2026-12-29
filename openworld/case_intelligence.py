@@ -254,6 +254,8 @@ def _snapshot_records(tool: str, target: str, output: str):
                 value = "[REDACTED]"
             else:
                 value = " ".join(value.split())
+                if value.lower().startswith(("http://", "https://")):
+                    value = safe_source_url(value) or "[URL]"
             headers["header|" + name] = _safe_preview(value, 1000)
         headers["response|status"] = status.group(1)
         return "HTTP header", headers, True
@@ -286,7 +288,9 @@ def _snapshot_records(tool: str, target: str, output: str):
                 "link_count": len(links),
                 "truncated": bool(page.get("truncated")),
             }
-            records["page|" + page_url] = json.dumps(summary, ensure_ascii=False, separators=(",", ":"))
+            safe_page_url = safe_source_url(page_url) or page_url
+            summary["url"] = safe_page_url
+            records["page|" + safe_page_url] = json.dumps(summary, ensure_ascii=False, separators=(",", ":"))
         if not records:
             return None
         return "Page", records, False
@@ -373,7 +377,7 @@ def _record_snapshot_changes(
             ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
-                int(case_id), str(tool), _safe_preview(target, 1000), category,
+                int(case_id), str(tool), _safe_preview(safe_source_url(target) or target, 1000), category,
                 change_type, _safe_preview(item_key, 1200),
                 _safe_preview(old_value), _safe_preview(new_value),
                 int(previous["id"]), int(evidence_id), detected_at, note,
