@@ -677,6 +677,7 @@ function renderIntelTables() {
   );
   $("intel-relation-type").value = relationChoices.includes(priorRelation) ? priorRelation : "";
   const activeRelation = $("intel-relation-type").value;
+  populateRelationshipReviewControls(relationships);
 
   const visibleEntities = entities.filter(item => {
     const matchesQuery = !queryText ||
@@ -937,6 +938,52 @@ async function inspectIntelEntity(entityId) {
     $("intel-detail-meta").textContent = error.message;
   }
 }
+
+
+function populateRelationshipReviewControls(relationships) {
+  const select = $("intel-relationship-review-id");
+  if (!select) return;
+  const priorId = select.value;
+  const options = relationships.map(item => new Option(
+    item.source_value + " → " + item.target_value + " · " +
+    String(item.relationship_type).replaceAll("_", " ") + " · " +
+    String(item.verification_status || "unverified").toUpperCase() +
+    (Number(item.is_active) === 1 ? "" : " · REMOVED"),
+    String(item.id)
+  ));
+  select.replaceChildren(new Option("Choose relationship to review", ""), ...options);
+  const selected = relationships.find(item => String(item.id) === priorId) || relationships[0];
+  select.value = selected ? String(selected.id) : "";
+  $("intel-relationship-review-status").value = selected?.verification_status || "unverified";
+  $("intel-relationship-review-note").value = selected?.verification_note || "";
+  $("intel-relationship-review-status").disabled = !selected || Number(selected.is_active) !== 1;
+  $("intel-relationship-review-note").disabled = !selected || Number(selected.is_active) !== 1;
+  $("intel-relationship-review-save").disabled = !selected || Number(selected.is_active) !== 1;
+  $("intel-relationship-review-message").textContent = selected
+    ? (Number(selected.is_active) === 1
+      ? "Origin: " + (selected.origin === "manual" ? "manually added" : "automatically inferred")
+      : "Restore this relationship before changing its review status.")
+    : "No relationships are available.";
+}
+
+$("intel-relationship-review-id").addEventListener("change", () => {
+  populateRelationshipReviewControls(currentIntelData?.relationships || []);
+});
+$("intel-relationship-review-save").onclick = async () => {
+  const relationshipId = Number($("intel-relationship-review-id").value);
+  if (!relationshipId) return;
+  try {
+    await api().set_relationship_verification(
+      caseId(), relationshipId,
+      $("intel-relationship-review-status").value,
+      $("intel-relationship-review-note").value
+    );
+    await refreshEntityReviewData(selectedIntelEntityId);
+    $("intel-relationship-review-message").textContent = "Relationship review saved.";
+  } catch (error) {
+    $("intel-relationship-review-message").textContent = error.message;
+  }
+};
 
 function populateManualRelationshipControls(entity) {
   const entities = (currentIntelData?.entities || []).filter(item =>
