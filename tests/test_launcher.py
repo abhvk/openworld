@@ -62,3 +62,16 @@ def test_launcher_requires_the_named_qt_shell(tmp_path):
     (tmp_path / "app_shell.html").rename(tmp_path / "legacy.html")
     assert REQUIRED_APP_FILES == ("main.py", "app_shell.html")
     assert not is_valid_app(tmp_path)
+
+
+def test_backend_layout_recognizes_app_shell_entrypoint(tmp_path):
+    from backend import inspect_app_layout
+
+    write_project_files(tmp_path)
+    (tmp_path / "main.py").write_text("print('OpenWorld')", encoding="utf-8")
+    result = inspect_app_layout(tmp_path)
+
+    assert result["ready"] is True
+    assert result["files"]["main.py"] is True
+    assert result["files"]["app_shell.html"] is True
+    assert "index.html" not in result["files"]
