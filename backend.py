@@ -31,7 +31,7 @@ def inspect_app_layout(project_root):
     """Report the resolved project root and the two application entry files."""
     root = Path(project_root).resolve()
     files = {
-        "index.html": (root / "index.html").is_file(),
+        "app_shell.html": (root / "app_shell.html").is_file(),
         "main.py": (root / "main.py").is_file(),
     }
     return {
@@ -109,7 +109,7 @@ def launcher_managed_install(data_root, project_root):
         and bool(re.fullmatch(r"[0-9a-f]{40}", revision))
         and (root / "app").resolve() == app_root
         and (app_root / "main.py").is_file()
-        and (app_root / "index.html").is_file()
+        and (app_root / "app_shell.html").is_file()
     )
 
 
