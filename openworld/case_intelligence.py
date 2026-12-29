@@ -556,16 +556,19 @@ def update_relationship_review(
 def set_relationship_active(db, case_id: int, relationship_id: int, active: bool) -> dict:
     relation = db.execute(
         """
-        SELECT r.id,r.relationship_type,s.value AS source_value,t.value AS target_value,r.is_active
+        SELECT r.id,r.relationship_type,s.value AS source_value,t.value AS target_value,r.is_active,
+               s.merged_into_id AS source_merged_into_id,t.merged_into_id AS target_merged_into_id
         FROM relationships r
-        JOIN entities s ON s.id=r.source_entity_id
-        JOIN entities t ON t.id=r.target_entity_id
+        JOIN entities s ON s.id=r.source_entity_id AND s.case_id=r.case_id
+        JOIN entities t ON t.id=r.target_entity_id AND t.case_id=r.case_id
         WHERE r.case_id=? AND r.id=?
         """,
         (int(case_id), int(relationship_id)),
     ).fetchone()
     if not relation:
         raise ValueError("Relationship was not found in the selected case.")
+    if active and (relation["source_merged_into_id"] or relation["target_merged_into_id"]):
+        raise ValueError("Undo the entity merge before restoring a relationship that references a merged alias.")
     updated_at = now_text()
     value = 1 if active else 0
     db.execute(
