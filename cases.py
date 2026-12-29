@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 DB = Path(__file__).resolve().parent.parent / "cases.sqlite3"
-NAME = re.compile(r"\\b(?:\\d{1,3}(?:\\.\\d{1,3}){3}|(?:[a-z0-9-]+\\.)+[a-z]{2,})\\b", re.I)
+NAME = re.compile(r"\b(?:\d{1,3}(?:\.\d{1,3}){3}|(?:[a-z0-9-]+\.)+[a-z]{2,})\b", re.I)
 
 
 def query(sql, args=()):
@@ -60,8 +60,8 @@ class Cases:
         request = urllib.request.Request(url, headers={"User-Agent": "OpenWorld/0.3"})
         with urllib.request.urlopen(request, timeout=60) as response:
             data = json.load(response)
-        names = {name.lower().removeprefix("*.") for row in data for name in row.get("name_value", "").split("\\n")}
-        return "\\n".join(sorted(name for name in names if name.endswith("." + domain))) or "None found"
+        names = {name.lower().removeprefix("*.") for row in data for name in row.get("name_value", "").split("\n")}
+        return "\n".join(sorted(name for name in names if name.endswith("." + domain))) or "None found"
 
     def mail(self, target):
         from backend import clean
@@ -72,8 +72,8 @@ class Cases:
                 errors="replace", timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             output = (done.stdout or "") + (done.stderr or "")
-            out.append(f"--- {kind.upper()} {name} ---\\n{output.strip()}")
-        return "\\n\\n".join(out)
+            out.append(f"--- {kind.upper()} {name} ---\n{output.strip()}")
+        return "\n\n".join(out)
 
     def cases(self):
         return [{"id": row[0], "name": row[1]} for row in query("SELECT id, name FROM cases ORDER BY name")]
