@@ -13,6 +13,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from openworld.config import DATA_DIR
 from openworld.services.url_crawler import normalize_http_url
+from openworld.services.sqli_discovery import build_parameter_inventory, observed_request_metadata
 from openworld.daemon_executor import DaemonExecutor
 
 
@@ -57,6 +58,8 @@ class PlaywrightBrowser:
         self._last_response_status = None
         self._request_failures = []
         self._console_errors = []
+        self._discovery_scope_url = ""
+        self._observed_sqli_requests = []
         self._profile_dir = DATA_DIR / "sqli-playwright-profile"
 
     def _call(self, method, *args, timeout=50):
@@ -145,6 +148,24 @@ class PlaywrightBrowser:
         self._request_failures = []
         self._console_errors = []
 
+        def on_request(request):
+            try:
+                if request.resource_type not in ("document", "xhr", "fetch"):
+                    return
+                metadata = observed_request_metadata(
+                    request.url,
+                    request.method,
+                    request.headers.get("content-type", ""),
+                    request.post_data or "",
+                    self._discovery_scope_url,
+                )
+                if metadata:
+                    metadata["resource_type"] = request.resource_type
+                    self._observed_sqli_requests = (self._observed_sqli_requests + [metadata])[-240:]
+            except Exception:
+                # Discovery is passive enrichment; it must never interrupt page loading.
+                pass
+
         def on_request_failed(request):
             try:
                 error = request.failure or "request failed"
@@ -173,6 +194,7 @@ class PlaywrightBrowser:
             except Exception:
                 pass
 
+        self._page.on("request", on_request)
         self._page.on("requestfailed", on_request_failed)
         self._page.on("response", on_response)
         self._page.on("console", on_console)
@@ -273,6 +295,8 @@ class PlaywrightBrowser:
         self._last_response_status = None
         self._request_failures = []
         self._console_errors = []
+        self._discovery_scope_url = url
+        self._observed_sqli_requests = []
         response = None
         try:
             response = self._page.goto(url, wait_until="domcontentloaded", timeout=45000)
@@ -356,6 +380,7 @@ class PlaywrightBrowser:
             },
             "forms_detail": [],
             "fields": [],
+            "discovered_parameters": [],
         }
 
     def _inspect_internal(self):
@@ -427,6 +452,7 @@ class PlaywrightBrowser:
                   links: document.links.length
                 },
                 forms_detail: forms,
+                links: Array.from(document.querySelectorAll("a[href]")).slice(0, 200).map(a => ({ href: a.href })),
                 fields: controls.slice(0, 200).map(el => {
                   const formIndex = Array.from(document.forms).indexOf(el.form);
                   const local = el.form ? Array.from(el.form.querySelectorAll('input,textarea,select')) : controls;
@@ -436,6 +462,18 @@ class PlaywrightBrowser:
             }"""
         )
         self._annotate_candidates(analysis)
+        analysis["discovered_parameters"] = build_parameter_inventory(
+            analysis.get("url", ""),
+            links=analysis.get("links", []),
+            forms=analysis.get("forms_detail", []),
+            observed_requests=self._observed_sqli_requests,
+        )
+        analysis.pop("links", None)
+        counts = analysis.setdefault("counts", {})
+        counts["discovered_endpoints"] = len(analysis["discovered_parameters"])
+        counts["discovered_parameters"] = sum(
+            item.get("parameter_count", 0) for item in analysis["discovered_parameters"]
+        )
         self._last_analysis = analysis
         return analysis
 
