@@ -57,10 +57,10 @@
     <header><h2>SQL Injection Tester</h2><span id="sqli-job-status">Idle</span></header>
     <section>
       <strong>Authorized endpoint test</strong>
-      <p>Enter one HTTP(S) URL with query parameters, for example https://example.com/product?id=10. This module sends bounded, read-only GET variations to the supplied endpoint only. It does not crawl pages, submit forms, send cookies or authentication headers, bypass access controls, or extract data.</p>
+      <p>Enter one HTTP(S) URL with query parameters, for example https://example.com/product?id=10. This module sends bounded GET variations to the supplied endpoint only; use an endpoint designed for safe, read-only retrieval. It does not crawl pages, submit forms, send cookies or authentication headers, bypass access controls, or extract data.</p>
       <input id="sqli-url" type="url" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://your-site.example/item?id=10">
       <label class="sqli-consent"><input id="sqli-authorized" type="checkbox"> I own this endpoint or have explicit permission to perform this security test.</label>
-      <p class="sqli-warning">Do not include passwords, session identifiers, API keys, or other secrets in the URL. Test only systems you are authorized to assess. Up to 5 query parameters and 16 total GET requests per scan.</p>
+      <p class="sqli-warning">Do not include passwords, session identifiers, API keys, or other secrets in the URL. Test only systems you are authorized to assess. Do not use action URLs or endpoints that change data. Up to 5 query parameters and 16 total GET requests per scan.</p>
       <div class="tools">
         <button id="sqli-run" data-icon="shield" disabled>Run bounded test</button>
         <button id="sqli-cancel" hidden>Cancel test</button>

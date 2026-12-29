@@ -35,7 +35,7 @@ Use the application for public information and systems you own or are explicitly
 
 ## SQL injection testing
 
-The SQLi Tester requires an explicit authorization acknowledgement and accepts one HTTP(S) endpoint URL with query parameters. It tests at most five parameters using a baseline request, a quote variation and a true/false condition pair. Requests are GET-only, bounded by response-size and timeout limits, and do not use cookies or authentication headers. The scanner does not crawl, submit forms, bypass access controls, change data, or extract database contents. URLs saved into case labels have query values redacted.
+The SQLi Tester requires an explicit authorization acknowledgement and accepts one HTTP(S) endpoint URL with query parameters. It tests at most five parameters using a baseline request, a quote variation and a true/false condition pair. Requests are GET-only, bounded by response-size and timeout limits, and do not use cookies or authentication headers. Use a read-only endpoint: an application that performs state changes on GET requests could still have side effects. The scanner does not crawl, submit forms, bypass access controls, change data, or extract database contents. URLs saved into case labels have query values redacted.
 
 A reported indicator is not proof of exploitability; confirm it manually in a controlled test environment. A scan with no indicators does not establish that an endpoint is secure. Do not include credentials, session identifiers, API keys or other secrets in the URL. Use only endpoints you own or are explicitly authorized to test.
 

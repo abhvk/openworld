@@ -38,8 +38,8 @@ def validate_scan_url(value: str) -> str:
     if not isinstance(value, str):
         raise ValueError("Enter the full HTTP(S) endpoint URL, including query parameters.")
     value = value.strip()
-    if not value or len(value) > MAX_URL_LENGTH:
-        raise ValueError("Enter a valid endpoint URL (maximum 2048 characters).")
+    if not value or len(value) > MAX_URL_LENGTH or any(ord(char) < 32 or char.isspace() for char in value):
+        raise ValueError("Enter a valid endpoint URL without spaces or control characters (maximum 2048 characters).")
     try:
         parsed = urlsplit(value)
         port = parsed.port
