@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from openworld.tor import chromium_proxy_flags, load_settings, proxy_listener_available
 
@@ -27,6 +28,9 @@ def _configure_tor_proxy():
     QNetworkProxy.setApplicationProxy(proxy)
     return True
 
+
+APP_ROOT = Path(__file__).resolve().parent
+os.chdir(APP_ROOT)
 
 _TOR_ACTIVE = _configure_tor_proxy()
 
