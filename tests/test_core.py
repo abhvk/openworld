@@ -67,3 +67,48 @@ def test_background_queue_does_not_schedule_jobs_twice(tmp_path, monkeypatch):
         assert len(set(seen)) == 35
     finally:
         manager.close()
+
+
+
+def test_closed_session_interupts_jobs_until_explicit_resume(tmp_path, monkeypatch):
+    from threading import Event
+
+    import openworld.db as db_module
+    monkeypatch.setattr(db_module, "DATABASE_PATH", tmp_path / "resume.sqlite3")
+    first_started = Event()
+    runs = []
+
+    def runner(tool, target, case_id, cancelled):
+        runs.append(target)
+        if len(runs) == 1:
+            first_started.set()
+            cancelled.wait(3)
+            return "stopped"
+        return "completed after explicit resume"
+
+    first = JobManager(runner)
+    job = first.submit("dns", "resume.example")
+    assert first_started.wait(2)
+    first.close()
+
+    interrupted = first.get(job["id"])
+    assert interrupted["status"] == "cancelled"
+    assert interrupted["interrupted"] is True
+
+    second = JobManager(runner)
+    try:
+        assert len(second.interrupted()) == 1
+        assert runs == ["resume.example"]  # startup must not silently rerun it
+        resumed = second.resume(job["id"])
+        assert resumed["status"] in ("queued", "running", "completed")
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            current = second.get(job["id"])
+            if current["status"] == "completed":
+                break
+            time.sleep(0.02)
+        assert second.get(job["id"])["status"] == "completed"
+        assert runs == ["resume.example", "resume.example"]
+        assert second.interrupted() == []
+    finally:
+        second.close()
