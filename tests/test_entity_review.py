@@ -136,21 +136,16 @@ def test_merge_retains_source_provenance_rewires_links_and_can_be_undone(tmp_pat
 def test_merge_coalesces_duplicate_relationships_and_undo_restores_both_records(tmp_path, monkeypatch):
     store, case_id = make_store(tmp_path, monkeypatch)
     store.save(case_id, "dns", "alpha.example.com", "192.0.2.10")
-    store.save(case_id, "dns", "beta.example.com", "192.0.2.10")
+    store.save(case_id, "dns", "beta.example.com", "192.0.2.11")
     data = store.case(case_id)
     source = next(item for item in data["entities"] if item["value"] == "alpha.example.com")
     target = next(item for item in data["entities"] if item["value"] == "beta.example.com")
     ip_entity = next(item for item in data["entities"] if item["value"] == "192.0.2.10")
     source_link = next(item for item in data["relationships"] if item["source_id"] == source["id"])
-    target_manual = store.create_manual_relationship(
-        case_id, target["id"], ip_entity["id"], "resolves_to",
-        data["evidence"][1]["id"], "Manual second observation",
-    )
-    # Create an equivalent target edge with the source edge's evidence ID so
-    # the merge coalesces two relationship rows rather than creating a clone.
+    source_evidence = next(item for item in data["evidence"] if item["target"] == "alpha.example.com")
     target_link = store.create_manual_relationship(
         case_id, target["id"], ip_entity["id"], "resolves_to",
-        data["evidence"][0]["id"], "Pre-existing canonical edge",
+        source_evidence["id"], "Pre-existing canonical edge",
     )
     store.set_relationship_verification(case_id, source_link["id"], "disputed", "Contradictory observation.")
 
@@ -272,19 +267,26 @@ def test_canonical_entity_with_existing_aliases_cannot_be_merged_away(tmp_path, 
 def test_merge_undo_preserves_relationship_review_changes_made_after_merge(tmp_path, monkeypatch):
     store, case_id = make_store(tmp_path, monkeypatch)
     store.save(case_id, "dns", "alpha.example.com", "192.0.2.10")
-    store.save(case_id, "dns", "beta.example.com", "192.0.2.10")
+    store.save(case_id, "dns", "beta.example.com", "192.0.2.11")
     data = store.case(case_id)
     source = next(item for item in data["entities"] if item["value"] == "alpha.example.com")
     target = next(item for item in data["entities"] if item["value"] == "beta.example.com")
+    ip_entity = next(item for item in data["entities"] if item["value"] == "192.0.2.10")
     source_relation = next(item for item in data["relationships"] if item["source_id"] == source["id"])
-    target_relation = next(item for item in data["relationships"] if item["source_id"] == target["id"])
+    source_evidence = next(item for item in data["evidence"] if item["target"] == "alpha.example.com")
+    target_relation = store.create_manual_relationship(
+        case_id, target["id"], ip_entity["id"], "resolves_to",
+        source_evidence["id"], "Existing canonical link",
+    )
     merge = store.merge_entities(case_id, source["id"], target["id"])
 
-    store.set_relationship_verification(case_id, target_relation["id"], "disputed", "New review after merge.")
+    store.set_relationship_verification(
+        case_id, target_relation["relationship_id"], "disputed", "New review after merge."
+    )
     store.undo_entity_merge(case_id, merge["merge_id"])
     relationships = store.case(case_id)["relationships"]
     restored_source = next(item for item in relationships if item["id"] == source_relation["id"])
-    preserved_target = next(item for item in relationships if item["id"] == target_relation["id"])
+    preserved_target = next(item for item in relationships if item["id"] == target_relation["relationship_id"])
     assert restored_source["verification_status"] == "disputed"
     assert restored_source["verification_note"] == "New review after merge."
     assert restored_source["is_active"] == 1
