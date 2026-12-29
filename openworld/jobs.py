@@ -1,9 +1,9 @@
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from threading import Event, RLock, BoundedSemaphore
 from uuid import uuid4
 
 from .db import connection, initialize
+from .daemon_executor import DaemonExecutor
 
 
 class JobManager:
@@ -18,9 +18,9 @@ class JobManager:
         self.futures = {}
         self.scheduled = set()
         self.closing = False
-        self.io_pool = ThreadPoolExecutor(max_workers=12, thread_name_prefix="ow-io")
-        self.browser_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ow-browser")
-        self.cpu_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ow-cpu")
+        self.io_pool = DaemonExecutor(max_workers=12, thread_name_prefix="ow-io")
+        self.browser_pool = DaemonExecutor(max_workers=2, thread_name_prefix="ow-browser")
+        self.cpu_pool = DaemonExecutor(max_workers=2, thread_name_prefix="ow-cpu")
         initialize()
         self._mark_stale_interrupted()
 
