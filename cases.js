@@ -487,6 +487,9 @@ $("addcase").onclick = async () => {
   $("casename").value = "";
   await loadCases(id);
   if (!$("cases").hidden) loadCase();
+  if (!$("browser").hidden && typeof window.refreshBrowserCasePanel === "function") {
+    window.refreshBrowserCasePanel();
+  }
 };
 $("pinword").onclick = async () => {
   if (!caseId()) return $("casenote").textContent = "Select or create a case before pinning words.";
