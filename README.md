@@ -25,7 +25,7 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 ## Run from source
 
 1. Install Python 3.10 or newer.
-2. Open the repository root: the folder that directly contains both index.html and main.py. A GitHub ZIP extracts into an outer openworld-main folder; open that inner folder, not its parent.
+2. Open the repository root: the folder that directly contains both app_shell.html and main.py. A GitHub ZIP extracts into an outer openworld-main folder; open that inner folder, not its parent.
 3. Install dependencies: python -m pip install -r requirements.txt.
 4. Run python main.py. The launcher resolves its own folder, so it can also be started from a shortcut or another working directory.
 5. The native browser uses Qt WebEngine bundled with PySide6. On first SQLi page inspection, OpenWorld installs the separate Playwright Chromium runtime if it is missing; this requires an internet connection.
@@ -42,7 +42,7 @@ Use the application for public information and systems you own or are explicitly
 
 ## Native browser
 
-The Browser workspace is an OpenWorld-owned Qt WebEngine/Chromium browser, rendered directly in the desktop window. It does not launch Google Chrome and does not use screenshots for page interaction. It supports multiple tabs, persistent cookies, bookmarks, history, downloads, find-in-page, page navigation, and a live DOM inspector. Browser cookies and storage are held in a dedicated OpenWorld profile, separate from the application shell and the user's everyday browser profiles.
+The Browser workspace is an OpenWorld-owned Qt WebEngine/Chromium browser, rendered in the central workspace while the left OpenWorld navigation and case panel remain visible. It does not launch Google Chrome and does not use screenshots for page interaction. It supports multiple tabs, selectable address-bar search engines, bookmarks, history, downloads, find-in-page, zoom, and a live DOM inspector. The browser settings button beside Go controls link filtering, sorting, page limits and parallel link search. When enabled, linked-page search loads selected current-page links concurrently through the same browser profile and reports matching snippets. Browser cookies and storage are held in a dedicated OpenWorld profile, separate from the application shell and the user's everyday browser profiles.
 
 Only the local application shell receives the Python bridge. Remote pages in the native browser use a separate WebEngine profile and do not receive the privileged application bridge. The SQLi Tester still uses Playwright for bounded, isolated form inventory; it no longer displays screenshots.
 
