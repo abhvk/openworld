@@ -10,10 +10,10 @@ import base64
 import re
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from openworld.services.url_crawler import normalize_http_url
+from openworld.daemon_executor import DaemonExecutor
 
 
 MAX_INSPECTED_FIELDS = 200
@@ -43,7 +43,7 @@ class PlaywrightBrowser:
     VIEWPORT = {"width": 1280, "height": 800}
 
     def __init__(self):
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ow-playwright")
+        self._pool = DaemonExecutor(max_workers=1, thread_name_prefix="ow-playwright")
         self._playwright = None
         self._browser = None
         self._context = None
