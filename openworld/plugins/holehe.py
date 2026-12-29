@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
 import time
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 
 from openworld.config import DATA_DIR
 
@@ -60,22 +61,37 @@ def status() -> dict:
     return base
 
 
-def _run_process(command: list[str], cancelled: Event, timeout: int, *, quiet: bool = False):
-    """Run an external process with bounded runtime and cooperative cancellation."""
+def _run_process(command: list[str], cancelled: Event, timeout: int, *, on_output=None):
+    """Run a child process while draining merged output and checking cancellation."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     process = subprocess.Popen(
         command,
         cwd=str(PROJECT_ROOT),
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL if quiet else subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
         encoding="utf-8",
         errors="replace",
         creationflags=flags,
+        bufsize=1,
     )
+    output_queue = queue.Queue()
+
+    def drain():
+        try:
+            for line in iter(process.stdout.readline, ""):
+                output_queue.put(line.rstrip("\r\n"))
+        finally:
+            output_queue.put(None)
+
+    reader = Thread(target=drain, name="holehe-output", daemon=True)
+    reader.start()
+    chunks = []
+    finished_reading = False
     started = time.monotonic()
-    while process.poll() is None:
+
+    while process.poll() is None or not finished_reading:
         if cancelled.is_set():
             process.terminate()
             try:
@@ -83,43 +99,85 @@ def _run_process(command: list[str], cancelled: Event, timeout: int, *, quiet: b
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=4)
-            process.communicate()
+            reader.join(timeout=2)
             return None
         if time.monotonic() - started > timeout:
             process.kill()
-            stdout, stderr = process.communicate()
-            detail = (stderr or stdout or "").strip()[-1200:]
+            process.wait(timeout=4)
+            reader.join(timeout=2)
+            while True:
+                try:
+                    item = output_queue.get_nowait()
+                except queue.Empty:
+                    break
+                if item is None:
+                    finished_reading = True
+                    break
+                chunks.append(item)
+            detail = "\n".join(chunks)[-1200:]
             raise RuntimeError(f"External tool timed out after {timeout} seconds. {detail}")
-        time.sleep(0.2)
-    stdout, stderr = process.communicate()
+        try:
+            item = output_queue.get(timeout=0.15)
+        except queue.Empty:
+            continue
+        if item is None:
+            finished_reading = True
+            continue
+        if item:
+            chunks.append(item)
+            if on_output:
+                on_output(item)
+
+    output = "\n".join(chunks)
     if process.returncode != 0:
-        detail = (stderr or stdout or f"Exit code {process.returncode}").strip()[-1800:]
+        detail = output.strip()[-1800:] or f"Exit code {process.returncode}"
         raise RuntimeError(detail or f"External process failed with exit code {process.returncode}.")
-    return stdout or ""
+    return output
 
 
-def install(cancelled: Event) -> str:
-    """Install a pinned Holehe release in OpenWorld's per-user plugin venv."""
+def install(cancelled: Event, report=None) -> str:
+    """Install a pinned Holehe release and stream subprocess output to the job log."""
+    def emit(message: str, progress=None):
+        if report and message:
+            report(str(message)[:1600], progress)
+
+    def relay(line: str):
+        cleaned = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", str(line))
+        cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", cleaned).strip()
+        if cleaned:
+            emit(cleaned)
+
     if sys.version_info < (3, 10):
         raise RuntimeError("Holehe installation requires Python 3.10 or newer.")
+    emit("Preparing the isolated plugin directory...", 3)
     PLUGIN_DIR.mkdir(parents=True, exist_ok=True)
     interpreter = python_path()
     if not interpreter.is_file():
-        created = _run_process([sys.executable, "-m", "venv", str(ENV_DIR)], cancelled, 180)
+        emit("Creating the dedicated Python virtual environment...", 8)
+        created = _run_process(
+            [sys.executable, "-m", "venv", str(ENV_DIR)],
+            cancelled, 180, on_output=relay,
+        )
         if created is None or cancelled.is_set():
+            emit("Installation cancelled while creating the virtual environment.")
             return ""
     interpreter = python_path()
+    emit(f"Installing Holehe {HOLEHE_VERSION} and its dependencies with pip...", 15)
     installed = _run_process(
-        [str(interpreter), "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
-         "--quiet", f"holehe=={HOLEHE_VERSION}"],
-        cancelled, 900, quiet=True,
+        [str(interpreter), "-m", "pip", "install", "--disable-pip-version-check",
+         "--no-input", "--no-color", "--progress-bar", "raw", f"holehe=={HOLEHE_VERSION}"],
+        cancelled, 900, on_output=relay,
     )
     if installed is None or cancelled.is_set():
+        emit("Installation cancelled.")
         return ""
+    emit("Verifying the isolated installation...", 95)
     checked = status()
     if not checked["installed"]:
         raise RuntimeError(checked.get("error") or "Holehe installation could not be verified.")
-    return f"Holehe {checked['version']} installed in its isolated OpenWorld environment."
+    message = f"Holehe {checked['version']} installed in its isolated OpenWorld environment."
+    emit(message, 100)
+    return message
 
 
 def run_check(email: str, cancelled: Event) -> str:
