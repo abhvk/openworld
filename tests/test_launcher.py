@@ -53,3 +53,12 @@ def test_saved_sha_is_not_trusted_when_local_folder_is_broken(tmp_path):
     assert should_skip_update(
         tmp_path, state, "abhvk/openworld", "a" * 40
     )
+
+
+def test_launcher_requires_the_named_qt_shell(tmp_path):
+    from launcher import REQUIRED_APP_FILES
+
+    write_project_files(tmp_path)
+    (tmp_path / "index.html").rename(tmp_path / "legacy.html")
+    assert REQUIRED_APP_FILES == ("main.py", "app_shell.html")
+    assert not is_valid_app(tmp_path)
