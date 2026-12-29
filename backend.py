@@ -327,6 +327,9 @@ class Api(Cases):
     def browser_click(self, x, y, width, height):
         return self.browser.click(x, y, width, height)
 
+    def browser_interact(self, actions):
+        return self.browser.interact(actions)
+
     def browser_scroll(self, delta_x=0, delta_y=500):
         return self.browser.scroll(delta_x, delta_y)
 
