@@ -1,6 +1,29 @@
 import json
 
-from backend import read_local_revision
+from backend import inspect_app_layout, read_local_revision
+
+
+def test_inspects_required_entry_files_in_project_root(tmp_path):
+    (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")
+    (tmp_path / "main.py").write_text("print(1)", encoding="utf-8")
+
+    result = inspect_app_layout(tmp_path)
+
+    assert result["ready"] is True
+    assert result["files"] == {"index.html": True, "main.py": True}
+    assert result["root"] == str(tmp_path.resolve())
+
+
+def test_does_not_search_child_folders_for_entry_files(tmp_path):
+    nested = tmp_path / "openworld-main"
+    nested.mkdir()
+    (nested / "index.html").write_text("<html></html>", encoding="utf-8")
+    (nested / "main.py").write_text("print(1)", encoding="utf-8")
+
+    result = inspect_app_layout(tmp_path)
+
+    assert result["ready"] is False
+    assert result["files"] == {"index.html": False, "main.py": False}
 
 
 def test_reads_loose_git_branch_revision(tmp_path):
