@@ -259,22 +259,50 @@ def scan_sql_injection(
         if len(test_indices) > MAX_PARAMETERS:
             raise ValueError(f"For safety, a single scan can test at most {MAX_PARAMETERS} parameters.")
 
+    tested = len(test_indices)
     emit("Sending baseline GET request (no cookies or authentication headers).", 4)
     baseline = fetch(url, cancelled)
     emit(
         f"Baseline GET returned HTTP {baseline['status']} · {len(baseline['body'])} response characters.",
-        7,
+        6,
     )
-    baseline_errors = _error_signatures(baseline["body"])
     findings = []
     observations = []
+    comparisons = []
+    baseline_repeat = None
+    baseline_comparison = None
+    if tested and not cancelled.is_set():
+        emit("Collecting a second baseline to check response stability.", 8)
+        try:
+            baseline_repeat = fetch(url, cancelled)
+            baseline_comparison = _baseline_stability(baseline, baseline_repeat)
+            if baseline_comparison["stable"]:
+                emit(
+                    f"Baseline is stable · normalized similarity {baseline_comparison['similarity']:.0%}.",
+                    10,
+                )
+            else:
+                observations.append(
+                    "Baseline responses were not sufficiently stable after normalization "
+                    f"(similarity {baseline_comparison['similarity']:.0%}); boolean-differential "
+                    "conclusions will be suppressed."
+                )
+        except Exception as exc:
+            observations.append(
+                "The repeat baseline could not be collected (" + type(exc).__name__ +
+                "); boolean-differential conclusions will be suppressed."
+            )
+    baseline_responses = [baseline] + ([baseline_repeat] if baseline_repeat else [])
+    baseline_errors = set().union(*(
+        _error_signatures(item.get("body", "")) for item in baseline_responses
+    ))
+    baseline_stable = bool(baseline_comparison and baseline_comparison.get("stable"))
     if skipped:
         observations.append(
             "Sensitive parameter names were excluded from probes: " + ", ".join(skipped[:5]) + "."
         )
-    tested = len(test_indices)
     completed = 0
-    emit(f"Baseline received HTTP {baseline['status']}. Testing {tested} selected parameter(s).", 8)
+    emit(f"Baseline received HTTP {baseline['status']}. Testing {tested} selected parameter(s).", 11)
     if not tested:
         observations.append(
             "The page was loaded successfully, but no query parameters or eligible GET-form fields were selected. "
@@ -296,15 +324,19 @@ def scan_sql_injection(
         if quote_response:
             emit(f"{safe_name}: quote variation returned HTTP {quote_response['status']}.",
                  12 + int(78 * ordinal / max(1, tested)))
+            quote_comparison = _response_comparison(baseline, quote_response)
             new_errors = _error_signatures(quote_response["body"]) - baseline_errors
-            if new_errors:
+            if new_errors and quote_comparison["complete"]:
                 db_name = ", ".join(sorted(new_errors))
                 findings.append({
                     "parameter": safe_name,
                     "type": "Database error disclosure",
                     "severity": "Medium",
-                    "confidence": "High",
-                    "evidence": f"A database error signature ({db_name}) appeared only after a quote variation.",
+                    "confidence": "Medium",
+                    "evidence": (
+                        f"A database error signature ({db_name}) appeared only after a quote variation; "
+                        "repeat it in a controlled environment before confirmation."
+                    ),
                 })
             elif quote_response["status"] >= 500 and baseline["status"] < 500:
                 observations.append(
@@ -334,7 +366,29 @@ def scan_sql_injection(
             completed += 1
             continue
 
+        quote_comparison = _response_comparison(baseline, quote_response) if quote_response else None
+        true_comparison = _response_comparison(baseline, true_response)
+        false_comparison = _response_comparison(baseline, false_response)
+        comparisons.append({
+            "parameter": safe_name,
+            "baseline_stable": baseline_stable,
+            "baseline_similarity": baseline_comparison["similarity"] if baseline_comparison else None,
+            "quote_similarity": quote_comparison["similarity"] if quote_comparison else None,
+            "true_similarity": true_comparison["similarity"],
+            "false_similarity": false_comparison["similarity"],
+            "quote_status_match": quote_comparison["status_match"] if quote_comparison else None,
+            "true_status_match": true_comparison["status_match"],
+            "false_status_match": false_comparison["status_match"],
+            "content_type_match": (
+                true_comparison["content_type_match"] and false_comparison["content_type_match"]
+            ),
+            "responses_complete": (
+                true_comparison["complete"] and false_comparison["complete"]
+                and (quote_comparison["complete"] if quote_comparison else True)
+            ),
+        })
         signal, true_ratio, false_ratio = _boolean_signal(baseline, true_response, false_response)
+        signal = bool(signal and baseline_stable)
         if signal:
             findings.append({
                 "parameter": safe_name,
@@ -346,8 +400,16 @@ def scan_sql_injection(
                     f"false-condition similarity: {false_ratio:.0%}."
                 ),
             })
+        elif not baseline_stable:
+            observations.append(
+                f"{safe_name}: baseline instability prevented a reliable boolean-differential conclusion."
+            )
         elif true_response["status"] != baseline["status"] or false_response["status"] != baseline["status"]:
             observations.append(f"{safe_name}: boolean variations changed HTTP status; no SQL injection conclusion was made.")
+        elif not true_comparison["complete"] or not false_comparison["complete"]:
+            observations.append(f"{safe_name}: truncated response; boolean-differential conclusion suppressed.")
+        elif not true_comparison["content_type_match"] or not false_comparison["content_type_match"]:
+            observations.append(f"{safe_name}: response content type changed; boolean-differential conclusion suppressed.")
         completed += 1
 
     state = "cancelled" if cancelled.is_set() else ("potential_indicators" if findings else "no_indicators")
@@ -361,7 +423,21 @@ def scan_sql_injection(
         "method": "GET",
         "status": state,
         "parameters_tested": completed,
-        "requests_planned_max": 1 + 3 * tested,
+        "requests_planned_max": (2 if tested else 1) + 3 * tested,
+        "baseline": {
+            "samples": len(baseline_responses),
+            "stable": baseline_stable if tested else None,
+            "similarity": baseline_comparison["similarity"] if baseline_comparison else None,
+            "status_match": baseline_comparison["status_match"] if baseline_comparison else None,
+            "content_type_match": baseline_comparison["content_type_match"] if baseline_comparison else None,
+            "normalized_sha256": (
+                baseline_comparison["reference_sha256"] if baseline_comparison else
+                hashlib.sha256(_normalise_response_body(
+                    baseline.get("body", ""), baseline.get("content_type", "")
+                ).encode("utf-8", errors="replace")).hexdigest()
+            ),
+        },
+        "comparisons": comparisons,
         "findings": findings,
         "observations": observations,
         "limitations": (
