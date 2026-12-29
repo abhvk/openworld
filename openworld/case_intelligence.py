@@ -1470,7 +1470,9 @@ def load_case_intelligence(db, case_id: int) -> dict:
                r.verification_status,r.verification_note,r.verification_updated_at,
                r.is_active,r.removed_at,r.origin,
                s.id AS source_id,s.entity_type AS source_type,s.value AS source_value,
+               s.merged_into_id AS source_merged_into_id,
                t.id AS target_id,t.entity_type AS target_type,t.value AS target_value,
+               t.merged_into_id AS target_merged_into_id,
                r.created_at
         FROM relationships r
         JOIN entities s ON s.id=r.source_entity_id AND s.case_id=r.case_id
@@ -1613,7 +1615,9 @@ def entity_detail(db, case_id: int, entity_id: int) -> dict:
                r.verification_status,r.verification_note,r.verification_updated_at,
                r.is_active,r.removed_at,r.origin,
                s.id AS source_id,s.entity_type AS source_type,s.value AS source_value,
-               t.id AS target_id,t.entity_type AS target_type,t.value AS target_value
+               s.merged_into_id AS source_merged_into_id,
+               t.id AS target_id,t.entity_type AS target_type,t.value AS target_value,
+               t.merged_into_id AS target_merged_into_id
         FROM relationships r
         JOIN entities s ON s.id=r.source_entity_id AND s.case_id=r.case_id
         JOIN entities t ON t.id=r.target_entity_id AND t.case_id=r.case_id
