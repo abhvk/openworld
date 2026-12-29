@@ -820,6 +820,7 @@ def merge_entities(db, case_id: int, source_entity_id: int, target_entity_id: in
                 old_status = str(existing["verification_status"] or "unverified")
                 new_status = str(relation["verification_status"] or "unverified")
                 merged_status = max((old_status, new_status), key=lambda value: rank.get(value, 0))
+                merged_note = str(relation["verification_note"] or existing["verification_note"] or "")
                 db.execute(
                     """
                     UPDATE relationships SET is_active=1,removed_at='',
@@ -827,11 +828,17 @@ def merge_entities(db, case_id: int, source_entity_id: int, target_entity_id: in
                     WHERE id=? AND case_id=?
                     """,
                     (
-                        merged_status,
-                        str(relation["verification_note"] or existing["verification_note"] or ""),
-                        merged_at, int(existing["id"]), int(case_id),
+                        merged_status, merged_note, merged_at,
+                        int(existing["id"]), int(case_id),
                     ),
                 )
+                mapping.update({
+                    "merged_active": 1,
+                    "merged_removed_at": "",
+                    "merged_status": merged_status,
+                    "merged_note": merged_note,
+                    "merged_updated_at": merged_at,
+                })
             else:
                 metadata = {}
                 try:
@@ -855,7 +862,15 @@ def merge_entities(db, case_id: int, source_entity_id: int, target_entity_id: in
                         relation["verification_updated_at"], 1, "", relation["origin"],
                     ),
                 )
-                mapping.update({"kind": "created", "clone_id": int(cursor.lastrowid)})
+                mapping.update({
+                    "kind": "created",
+                    "clone_id": int(cursor.lastrowid),
+                    "merged_active": 1,
+                    "merged_removed_at": "",
+                    "merged_status": str(relation["verification_status"] or "unverified"),
+                    "merged_note": str(relation["verification_note"] or ""),
+                    "merged_updated_at": str(relation["verification_updated_at"] or ""),
+                })
         db.execute(
             "UPDATE relationships SET is_active=0,removed_at=? WHERE id=? AND case_id=?",
             (merged_at, int(relation["id"]), int(case_id)),
@@ -932,28 +947,102 @@ def undo_entity_merge(db, case_id: int, merge_id: int) -> dict:
     target_previous = merge_metadata.get("target_previous") or {}
     undone_at = now_text()
     for item in relationship_map:
+        original_id = int(item["original_id"])
         if item.get("kind") == "created":
+            clone = db.execute(
+                """
+                SELECT is_active,removed_at,verification_status,verification_note,
+                       verification_updated_at
+                FROM relationships WHERE case_id=? AND id=?
+                """,
+                (int(case_id), int(item["clone_id"])),
+            ).fetchone()
+            changed_after_merge = bool(clone) and (
+                int(clone["is_active"]) != int(item.get("merged_active", 1))
+                or str(clone["removed_at"] or "") != str(item.get("merged_removed_at") or "")
+                or str(clone["verification_status"] or "unverified") != str(item.get("merged_status") or "unverified")
+                or str(clone["verification_note"] or "") != str(item.get("merged_note") or "")
+                or str(clone["verification_updated_at"] or "") != str(item.get("merged_updated_at") or "")
+            )
+            if changed_after_merge and clone:
+                db.execute(
+                    """
+                    UPDATE relationships SET is_active=?,removed_at=?,verification_status=?,
+                        verification_note=?,verification_updated_at=?
+                    WHERE case_id=? AND id=?
+                    """,
+                    (
+                        int(clone["is_active"]), str(clone["removed_at"] or ""),
+                        str(clone["verification_status"] or "unverified"),
+                        str(clone["verification_note"] or ""),
+                        str(clone["verification_updated_at"] or ""),
+                        int(case_id), original_id,
+                    ),
+                )
+            else:
+                db.execute(
+                    "UPDATE relationships SET is_active=1,removed_at='' WHERE case_id=? AND id=?",
+                    (int(case_id), original_id),
+                )
             db.execute(
                 "UPDATE relationships SET is_active=0,removed_at=? WHERE case_id=? AND id=?",
                 (undone_at, int(case_id), int(item["clone_id"])),
             )
         elif item.get("kind") == "existing":
-            db.execute(
+            current = db.execute(
                 """
-                UPDATE relationships SET is_active=?,removed_at=?,verification_status=?,
-                    verification_note=?,verification_updated_at=?
-                WHERE case_id=? AND id=?
+                SELECT is_active,removed_at,verification_status,verification_note,
+                       verification_updated_at
+                FROM relationships WHERE case_id=? AND id=?
                 """,
-                (
-                    int(item["existing_active"]), str(item["existing_removed_at"]),
-                    str(item["existing_status"]), str(item["existing_note"]),
-                    str(item["existing_updated_at"]), int(case_id), int(item["existing_id"]),
-                ),
+                (int(case_id), int(item["existing_id"])),
+            ).fetchone()
+            changed_after_merge = bool(current) and (
+                int(current["is_active"]) != int(item.get("merged_active", 1))
+                or str(current["removed_at"] or "") != str(item.get("merged_removed_at") or "")
+                or str(current["verification_status"] or "unverified") != str(item.get("merged_status") or "unverified")
+                or str(current["verification_note"] or "") != str(item.get("merged_note") or "")
+                or str(current["verification_updated_at"] or "") != str(item.get("merged_updated_at") or "")
             )
-        db.execute(
-            "UPDATE relationships SET is_active=1,removed_at='' WHERE case_id=? AND id=?",
-            (int(case_id), int(item["original_id"])),
-        )
+            if changed_after_merge and current:
+                # Carry later investigator decisions onto the relationship restored
+                # with the original source entity; leave the canonical edge untouched.
+                db.execute(
+                    """
+                    UPDATE relationships SET is_active=?,removed_at=?,verification_status=?,
+                        verification_note=?,verification_updated_at=?
+                    WHERE case_id=? AND id=?
+                    """,
+                    (
+                        int(current["is_active"]), str(current["removed_at"] or ""),
+                        str(current["verification_status"] or "unverified"),
+                        str(current["verification_note"] or ""),
+                        str(current["verification_updated_at"] or ""),
+                        int(case_id), original_id,
+                    ),
+                )
+            else:
+                db.execute(
+                    """
+                    UPDATE relationships SET is_active=?,removed_at=?,verification_status=?,
+                        verification_note=?,verification_updated_at=?
+                    WHERE case_id=? AND id=?
+                    """,
+                    (
+                        int(item["existing_active"]), str(item["existing_removed_at"]),
+                        str(item["existing_status"]), str(item["existing_note"]),
+                        str(item["existing_updated_at"]), int(case_id), int(item["existing_id"]),
+                    ),
+                )
+                db.execute(
+                    "UPDATE relationships SET is_active=1,removed_at='' WHERE case_id=? AND id=?",
+                    (int(case_id), original_id),
+                )
+        else:
+            db.execute(
+                "UPDATE relationships SET is_active=1,removed_at='' WHERE case_id=? AND id=?",
+                (int(case_id), original_id),
+            )
     for evidence_id in copied_ids:
         db.execute(
             "DELETE FROM entity_observations WHERE case_id=? AND entity_id=? AND evidence_id=?",
