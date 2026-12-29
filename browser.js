@@ -43,7 +43,7 @@ function renderPageInventory(analysis) {
       title.textContent = "Form " + (form.index + 1) + " · " + form.method +
         " · " + form.fields.length + " control(s)";
       const action = document.createElement("span");
-      action.textContent = form.action || "(current page)";
+      action.textContent = form.action_display || form.action || "(current page)";
       const flags = document.createElement("small");
       flags.textContent = form.safe_get_candidate
         ? "Same-origin GET · " + form.fields.filter(field => field.testable).length + " eligible field(s)"
