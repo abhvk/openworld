@@ -122,6 +122,7 @@ def _fetch(url: str, cancelled: Event) -> dict:
         return {
             "status": int(response.code),
             "body": raw.decode(charset or "utf-8", errors="replace"),
+            "content_type": headers.get_content_type() if headers else "",
             "truncated": truncated,
         }
     finally:
@@ -200,13 +201,23 @@ def _similarity(left: str, right: str) -> float:
 
 def _boolean_signal(baseline: dict, true_response: dict, false_response: dict) -> tuple[bool, float, float]:
     """Require the true condition to resemble baseline and false condition to differ materially."""
-    if not (baseline["status"] == true_response["status"] == false_response["status"]):
+    baseline_type = str(baseline.get("content_type") or "").split(";", 1)[0].strip().lower()
+    if not (
+        baseline.get("status") == true_response.get("status") == false_response.get("status")
+        and baseline_type == str(true_response.get("content_type") or "").split(";", 1)[0].strip().lower()
+        and baseline_type == str(false_response.get("content_type") or "").split(";", 1)[0].strip().lower()
+        and not baseline.get("truncated")
+        and not true_response.get("truncated")
+        and not false_response.get("truncated")
+    ):
         return False, 0.0, 0.0
-    original = baseline["body"]
+    original = _normalise_response_body(baseline.get("body", ""), baseline.get("content_type", ""))
+    true_body = _normalise_response_body(true_response.get("body", ""), true_response.get("content_type", ""))
+    false_body = _normalise_response_body(false_response.get("body", ""), false_response.get("content_type", ""))
     if len(original) < 32:
         return False, 0.0, 0.0
-    true_ratio = _similarity(original, true_response["body"])
-    false_ratio = _similarity(original, false_response["body"])
+    true_ratio = _similarity(original, true_body)
+    false_ratio = _similarity(original, false_body)
     return true_ratio >= 0.96 and false_ratio <= 0.82, true_ratio, false_ratio
 
 
