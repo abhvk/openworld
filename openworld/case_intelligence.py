@@ -67,6 +67,20 @@ CREATE TABLE IF NOT EXISTS entities (
 CREATE INDEX IF NOT EXISTS idx_entities_case_type
     ON entities(case_id, entity_type, value);
 
+CREATE TABLE IF NOT EXISTS entity_observations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id INTEGER NOT NULL,
+    entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    evidence_id INTEGER NOT NULL REFERENCES evidence(id) ON DELETE CASCADE,
+    observed_at TEXT NOT NULL,
+    source_tool TEXT NOT NULL,
+    UNIQUE(case_id, entity_id, evidence_id)
+);
+CREATE INDEX IF NOT EXISTS idx_entity_observations_entity
+    ON entity_observations(case_id, entity_id, observed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_entity_observations_evidence
+    ON entity_observations(case_id, evidence_id);
+
 CREATE TABLE IF NOT EXISTS relationships (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     case_id INTEGER NOT NULL,
@@ -312,6 +326,16 @@ def save_finding_evidence(db, case_id: int, finding_id: int, tool: str, target: 
         if entity_id:
             entity_ids[(entity_type, normalized)] = entity_id
 
+    for observed_entity_id in set(entity_ids.values()):
+        db.execute(
+            """
+            INSERT OR IGNORE INTO entity_observations(
+                case_id,entity_id,evidence_id,observed_at,source_tool
+            ) VALUES(?,?,?,?,?)
+            """,
+            (case_id, observed_entity_id, evidence_id, observed_at, tool),
+        )
+
     def entity_id(entity_type: str, value: str):
         try:
             key = _entity_key(entity_type, value)
@@ -432,9 +456,14 @@ def load_case_intelligence(db, case_id: int) -> dict:
 
     entity_rows = db.execute(
         """
-        SELECT id,entity_type,value,first_seen,last_seen,observations
-        FROM entities WHERE case_id=?
-        ORDER BY entity_type,value COLLATE NOCASE
+        SELECT e.id,e.entity_type,e.value,e.first_seen,e.last_seen,e.observations,
+               (SELECT COUNT(*) FROM entity_observations eo
+                WHERE eo.case_id=e.case_id AND eo.entity_id=e.id) AS evidence_count,
+               (SELECT COUNT(*) FROM relationships r
+                WHERE r.case_id=e.case_id
+                  AND (r.source_entity_id=e.id OR r.target_entity_id=e.id)) AS relationship_count
+        FROM entities e WHERE e.case_id=?
+        ORDER BY e.entity_type,e.value COLLATE NOCASE
         """,
         (case_id,),
     ).fetchall()
@@ -481,6 +510,60 @@ def load_case_intelligence(db, case_id: int) -> dict:
         "entity_count": len(entities),
         "relationship_count": len(relationships),
         "evidence_count": len(evidence),
+    }
+
+
+def entity_detail(db, case_id: int, entity_id: int) -> dict:
+    """Return an entity and the case-scoped evidence and relationships supporting it."""
+    entity = db.execute(
+        """
+        SELECT id,case_id,entity_type,value,first_seen,last_seen,observations
+        FROM entities WHERE case_id=? AND id=?
+        """,
+        (int(case_id), int(entity_id)),
+    ).fetchone()
+    if not entity:
+        raise ValueError("Entity was not found in the selected case.")
+
+    observation_rows = db.execute(
+        """
+        SELECT e.id,e.source_tool,e.target,e.collected_at,e.sha256,e.byte_length,
+               e.content_encoding,e.content
+        FROM entity_observations eo
+        JOIN evidence e ON e.id=eo.evidence_id AND e.case_id=eo.case_id
+        WHERE eo.case_id=? AND eo.entity_id=?
+        ORDER BY e.collected_at DESC,e.id DESC
+        """,
+        (int(case_id), int(entity_id)),
+    ).fetchall()
+    evidence = [{
+        "id": int(row["id"]),
+        "ref": f"OW-E{int(row['id'])}",
+        "source_tool": row["source_tool"],
+        "target": row["target"],
+        "collected_at": row["collected_at"],
+        "sha256": row["sha256"],
+        "byte_length": int(row["byte_length"]),
+        "integrity": "verified" if _verified(row) else "failed",
+    } for row in observation_rows]
+
+    relation_rows = db.execute(
+        """
+        SELECT r.id,r.relationship_type,r.confidence,r.evidence_id,r.created_at,
+               s.id AS source_id,s.entity_type AS source_type,s.value AS source_value,
+               t.id AS target_id,t.entity_type AS target_type,t.value AS target_value
+        FROM relationships r
+        JOIN entities s ON s.id=r.source_entity_id
+        JOIN entities t ON t.id=r.target_entity_id
+        WHERE r.case_id=? AND (r.source_entity_id=? OR r.target_entity_id=?)
+        ORDER BY r.created_at DESC,r.id DESC
+        """,
+        (int(case_id), int(entity_id), int(entity_id)),
+    ).fetchall()
+    return {
+        "entity": dict(entity),
+        "evidence": evidence,
+        "relationships": [dict(row) for row in relation_rows],
     }
 
 
