@@ -51,7 +51,6 @@ function renderPageInventory(analysis) {
           : !form.same_origin ? "Inventory only · cross-origin action"
             : "Inventory only · required hidden field present";
       line.append(title, action, flags);
-      formHost.append(line);
       return line;
     }));
   }
