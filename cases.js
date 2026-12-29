@@ -1108,7 +1108,7 @@ function renderIntelDuplicates() {
       if (item.can_undo) {
         actions.append(intelActionButton("Undo merge", () => undoEntityMerge(item.id, item.source_value, item.target_value)));
       } else {
-        actions.textContent = "Audit retained";
+        actions.textContent = item.undone_at ? "Audit retained" : "Undo newer merge first";
       }
       row.append(actions);
       mergeBody.append(row);
