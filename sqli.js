@@ -51,7 +51,7 @@ function renderSqliInventory(analysis) {
     tr.insertCell().textContent = form.method;
     tr.insertCell().textContent = String(form.fields.length);
     const action = tr.insertCell();
-    action.textContent = form.action + (
+    action.textContent = (form.action_display || form.action) + (
       form.safe_get_candidate
         ? " · eligible same-origin GET"
         : form.method !== "GET"
