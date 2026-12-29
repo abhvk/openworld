@@ -17,7 +17,6 @@ OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\OpenWorld"
 InstallDirRegKey HKCU "Software\OpenWorld" "InstallLocation"
 RequestExecutionLevel user
-SetShellVarContext current
 SetCompressor /SOLID lzma
 ShowInstDetails show
 ShowUnInstDetails show
@@ -43,6 +42,7 @@ VIAddVersionKey "CompanyName" "OpenWorld"
 
 Section "OpenWorld" SecOpenWorld
   SectionIn RO
+  SetShellVarContext current
   SetOutPath "$INSTDIR"
 
   File /oname=uv.exe "${UV_DIR}\uv.exe"
@@ -64,6 +64,7 @@ Section "OpenWorld" SecOpenWorld
 SectionEnd
 
 Section "Uninstall"
+  SetShellVarContext current
   Delete "$DESKTOP\OpenWorld.lnk"
   Delete "$SMPROGRAMS\OpenWorld\OpenWorld.lnk"
   RMDir "$SMPROGRAMS\OpenWorld"
