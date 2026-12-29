@@ -158,7 +158,7 @@ class MainWindow(QMainWindow):
         )
         self.workspace.addWidget(self.shell_view)
         self.workspace.addWidget(self.browser)
-        self.workspace.setStretchFactor(0, 0)
+        self.workspace.setStretchFactor(0, 1)
         self.workspace.setStretchFactor(1, 1)
         self.browser.hide()
 
