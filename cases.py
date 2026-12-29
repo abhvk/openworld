@@ -1,15 +1,54 @@
-import html, json, re, sqlite3, subprocess, urllib.parse, urllib.request
-from contextlib import closing
+import html, json, re, shutil, sqlite3, subprocess, urllib.parse, urllib.request
+from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
+from threading import Lock
 
-DB = Path(__file__).resolve().parent.parent / "cases.sqlite3"
+from openworld.config import DATA_DIR
+from openworld.case_intelligence import (
+    ensure_schema, evidence_detail as read_evidence_detail,
+    load_case_intelligence, log_event, save_finding_evidence,
+)
+
+DB = DATA_DIR / "cases.sqlite3"
+LEGACY_DB = Path(__file__).resolve().parent / "cases.sqlite3"
+_MIGRATION_LOCK = Lock()
 NAME = re.compile(r"\b(?:\d{1,3}(?:\.\d{1,3}){3}|(?:[a-z0-9-]+\.)+[a-z]{2,})\b", re.I)
 
 
-def query(sql, args=()):
-    with closing(sqlite3.connect(DB, timeout=15)) as db:
-        db.execute("PRAGMA busy_timeout=15000")
+def _prepare_database():
+    database = Path(DB)
+    database.parent.mkdir(parents=True, exist_ok=True)
+    with _MIGRATION_LOCK:
+        legacy = Path(LEGACY_DB)
+        if database.exists():
+            with sqlite3.connect(database, timeout=15) as check:
+                result = check.execute("PRAGMA quick_check").fetchone()
+            if not result or result[0] != "ok":
+                raise sqlite3.DatabaseError("The persistent case database failed its integrity check.")
+            return
+        if not legacy.is_file() or legacy.resolve() == database.resolve():
+            return
+        temporary = database.with_suffix(database.suffix + ".migrating")
+        shutil.copy2(legacy, temporary)
+        try:
+            with sqlite3.connect(temporary, timeout=15) as check:
+                result = check.execute("PRAGMA quick_check").fetchone()
+            if not result or result[0] != "ok":
+                raise sqlite3.DatabaseError("The existing case database failed its integrity check.")
+            temporary.replace(database)
+        except Exception:
+            temporary.unlink(missing_ok=True)
+            raise
+
+
+@contextmanager
+def _database():
+    _prepare_database()
+    with closing(sqlite3.connect(DB, timeout=20)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA busy_timeout=20000")
+        db.execute("PRAGMA foreign_keys=ON")
         db.execute("CREATE TABLE IF NOT EXISTS cases(id INTEGER PRIMARY KEY, name TEXT UNIQUE)")
         db.execute("CREATE TABLE IF NOT EXISTS findings(id INTEGER PRIMARY KEY, case_id INT, tool TEXT, target TEXT, output TEXT, found TEXT)")
         db.execute(
@@ -17,9 +56,18 @@ def query(sql, args=()):
             "id INTEGER PRIMARY KEY, case_id INT NOT NULL, term TEXT NOT NULL, "
             "term_key TEXT NOT NULL, pinned TEXT NOT NULL, UNIQUE(case_id, term_key))"
         )
-        rows = db.execute(sql, args).fetchall()
-        db.commit()
-        return rows
+        ensure_schema(db)
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
+
+def query(sql, args=()):
+    with _database() as db:
+        return db.execute(sql, args).fetchall()
 
 
 def related(tool, target, output):
@@ -83,11 +131,25 @@ class Cases:
         if not name:
             raise ValueError("Enter a case name")
         query("INSERT OR IGNORE INTO cases(name) VALUES (?)", (name,))
-        return query("SELECT id FROM cases WHERE name=?", (name,))[0][0]
+        case_id = query("SELECT id FROM cases WHERE name=?", (name,))[0][0]
+        with _database() as db:
+            log_event(db, case_id, "case_created", f"Investigation case '{name}' created.")
+        return case_id
 
     def save(self, case_id, tool, target, output):
-        query("INSERT INTO findings(case_id, tool, target, output, found) VALUES (?,?,?,?,?)",
-              (case_id, tool, target, output, datetime.now().isoformat(sep=" ", timespec="seconds")))
+        if not int(case_id or 0):
+            return None
+        found_at = datetime.now().isoformat(sep=" ", timespec="seconds")
+        with _database() as db:
+            cursor = db.execute(
+                "INSERT INTO findings(case_id, tool, target, output, found) VALUES (?,?,?,?,?)",
+                (int(case_id), tool, target, str(output), found_at),
+            )
+            finding_id = int(cursor.lastrowid)
+            evidence_id = save_finding_evidence(
+                db, int(case_id), finding_id, str(tool), str(target), str(output)
+            )
+        return {"finding_id": finding_id, "evidence_id": evidence_id}
 
     def pinned_terms(self, case_id):
         case_id = int(case_id or 0)
@@ -106,10 +168,14 @@ class Cases:
             raise ValueError("Enter a word or phrase between 1 and 80 characters.")
         if not query("SELECT id FROM cases WHERE id=?", (case_id,)):
             raise ValueError("The selected case no longer exists.")
+        before = query("SELECT id FROM case_terms WHERE case_id=? AND term_key=?", (case_id, value.casefold()))
         query(
             "INSERT OR IGNORE INTO case_terms(case_id, term, term_key, pinned) VALUES (?,?,?,?)",
             (case_id, value, value.casefold(), datetime.now().isoformat(sep=" ", timespec="seconds")),
         )
+        if not before:
+            with _database() as db:
+                log_event(db, case_id, "watchword_added", f"Pinned investigation term: {value}")
         return self.pinned_terms(case_id)
 
     def unpin_term(self, case_id, term):
@@ -117,7 +183,10 @@ class Cases:
         value = str(term or "").strip()
         if not case_id or not value:
             return self.pinned_terms(case_id)
-        query("DELETE FROM case_terms WHERE case_id=? AND term_key=?", (case_id, value.casefold()))
+        removed = query("DELETE FROM case_terms WHERE case_id=? AND term_key=?", (case_id, value.casefold()))
+        if removed:
+            with _database() as db:
+                log_event(db, case_id, "watchword_removed", f"Removed investigation term: {value}")
         return self.pinned_terms(case_id)
 
     def case(self, case_id):
@@ -152,6 +221,12 @@ class Cases:
                     pages_by_url[item["url"]] = item
 
         pages = sorted(pages_by_url.values(), key=lambda item: (int(item.get("depth") or 0), item.get("url", "")))
+        with _database() as db:
+            intelligence = load_case_intelligence(db, case_id)
+        links.update(
+            (str(item["source_value"]), str(item["target_value"]))
+            for item in intelligence["relationships"]
+        )
         findings = []
         for tool, target, output, found in rows:
             item = dict(zip(("tool", "target", "output", "found"), (tool, target, output, found)))
@@ -172,7 +247,16 @@ class Cases:
             "pinned_terms": terms,
             "pages": pages,
             "matched_pages": sum(1 for page in pages if page.get("matches")),
+            **intelligence,
         }
+
+    def evidence_detail(self, case_id, evidence_id):
+        case_id = int(case_id or 0)
+        evidence_id = int(evidence_id or 0)
+        if not case_id or not evidence_id:
+            raise ValueError("Select a case and evidence item.")
+        with _database() as db:
+            return read_evidence_detail(db, case_id, evidence_id)
 
     def export(self, case_id):
         found = query("SELECT name FROM cases WHERE id=?", (case_id,))
@@ -197,6 +281,37 @@ class Cases:
                     f"<h2>{html.escape(item['tool'])}: {html.escape(item['target'])}</h2>"
                     f"<p>{html.escape(item['found'])}</p><pre>{html.escape(item['output'])}</pre>"
                 )
+        body.append(f"<h2>Evidence vault · {len(data.get('evidence', []))}</h2><table border='1' cellpadding='6' cellspacing='0'><tr><th>Reference</th><th>Source</th><th>Target</th><th>Collected</th><th>SHA-256</th><th>Integrity</th></tr>")
+        for item in data.get("evidence", []):
+            body.append(
+                "<tr><td>" + html.escape(item["ref"]) + "</td><td>" +
+                html.escape(item["source_tool"]) + "</td><td>" +
+                html.escape(item["target"]) + "</td><td>" +
+                html.escape(item["collected_at"]) + "</td><td><code>" +
+                html.escape(item["sha256"]) + "</code></td><td>" +
+                html.escape(item["integrity"]) + "</td></tr>"
+            )
+        body.append("</table>")
+        body.append(f"<h2>Entity register · {len(data.get('entities', []))}</h2><table border='1' cellpadding='6' cellspacing='0'><tr><th>Type</th><th>Entity</th><th>Observations</th><th>First seen</th><th>Last seen</th></tr>")
+        for item in data.get("entities", []):
+            body.append(
+                "<tr><td>" + html.escape(item["entity_type"]) + "</td><td>" +
+                html.escape(item["value"]) + "</td><td>" +
+                str(item["observations"]) + "</td><td>" +
+                html.escape(item["first_seen"]) + "</td><td>" +
+                html.escape(item["last_seen"]) + "</td></tr>"
+            )
+        body.append("</table>")
+        body.append(f"<h2>Relationships · {len(data.get('relationships', []))}</h2><table border='1' cellpadding='6' cellspacing='0'><tr><th>Source</th><th>Relationship</th><th>Target</th><th>Evidence</th><th>Confidence</th></tr>")
+        for item in data.get("relationships", []):
+            body.append(
+                "<tr><td>" + html.escape(item["source_value"]) + "</td><td>" +
+                html.escape(item["relationship_type"]) + "</td><td>" +
+                html.escape(item["target_value"]) + "</td><td>OW-E" +
+                str(item["evidence_id"]) + "</td><td>" +
+                f"{float(item['confidence']):.0%}" + "</td></tr>"
+            )
+        body.append("</table>")
         body.append(f"<h2>Crawled pages · {len(data['pages'])}</h2>")
         for page in data["pages"]:
             title = html.escape(str(page.get("title") or page.get("url") or "Untitled page"))

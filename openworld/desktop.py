@@ -29,7 +29,7 @@ SHELL_FILE = APP_ROOT / "app_shell.html"
 BRIDGE_API_METHODS = frozenset({
     "submit_job", "job_status", "cancel_job", "requirements", "version",
     "request_update", "wifi", "cases", "new_case", "pin_term", "unpin_term",
-    "case", "export", "background_processes", "interrupted_jobs",
+    "case", "export", "evidence_detail", "background_processes", "interrupted_jobs",
     "resume_background_process", "resume_interrupted_processes",
     "stop_background_process", "open_external_url", "prepare_sqli",
     "submit_sqli",

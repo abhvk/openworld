@@ -75,3 +75,42 @@ def test_backend_layout_recognizes_app_shell_entrypoint(tmp_path):
     assert result["files"]["main.py"] is True
     assert result["files"]["app_shell.html"] is True
     assert "index.html" not in result["files"]
+
+
+def test_launcher_preserves_legacy_case_database_before_app_replacement(tmp_path):
+    import sqlite3
+    from launcher import preserve_case_database
+
+    app = tmp_path / "app"
+    app.mkdir()
+    legacy = app / "cases.sqlite3"
+    with sqlite3.connect(legacy) as db:
+        db.execute("CREATE TABLE cases(id INTEGER PRIMARY KEY, name TEXT)")
+        db.execute("INSERT INTO cases(name) VALUES('Saved case')")
+
+    destination = tmp_path / "OpenWorld" / "cases.sqlite3"
+    assert preserve_case_database(app, destination) is True
+    assert destination.is_file()
+    with sqlite3.connect(destination) as db:
+        assert db.execute("SELECT name FROM cases").fetchone()[0] == "Saved case"
+
+    # A previously migrated database is authoritative and must not be overwritten.
+    with sqlite3.connect(legacy) as db:
+        db.execute("INSERT INTO cases(name) VALUES('Later local change')")
+    assert preserve_case_database(app, destination) is False
+    with sqlite3.connect(destination) as db:
+        assert db.execute("SELECT COUNT(*) FROM cases").fetchone()[0] == 1
+
+
+def test_launcher_does_not_preserve_corrupt_case_database(tmp_path):
+    import pytest
+    from launcher import preserve_case_database
+
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "cases.sqlite3").write_bytes(b"not a sqlite database")
+    destination = tmp_path / "OpenWorld" / "cases.sqlite3"
+
+    with pytest.raises(Exception, match="integrity check"):
+        preserve_case_database(app, destination)
+    assert not destination.exists()
