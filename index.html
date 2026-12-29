@@ -92,61 +92,8 @@
     <div id="case-pages"></div>
   </div>
   <div id="browser" class="view" hidden>
-    <header><h2>Browser</h2><span id="browser-status">Ready</span></header>
-    <div id="browser-layout">
-      <section class="browser-main">
-        <div class="browser-toolbar">
-          <button id="browser-back" type="button" title="Back" disabled>←</button>
-          <button id="browser-forward" type="button" title="Forward" disabled>→</button>
-          <button id="browser-reload" type="button" title="Reload">Reload</button>
-          <input id="browser-address" type="url" spellcheck="false" placeholder="https://example.com">
-          <button id="browser-go" type="button">Go</button>
-          <button id="browser-open-external" type="button">Open externally</button>
-          <button id="browser-use-lookup" type="button">Use Lookup URL</button>
-        </div>
-        <label class="browser-mode-toggle">
-          <input id="browser-visible-mode" type="checkbox">
-          Use visible Chrome window for sign-in and verification
-        </label>
-        <p class="browser-note">The normal browser stays inside OpenWorld. Switch this on only when a site needs a manual sign-in or verification step; it opens a separate Chrome window with a dedicated OpenWorld profile. Chrome will not open automatically when OpenWorld starts. Return here and press Reload after signing in.</p>
-        <div id="browser-diagnostic" class="browser-diagnostic" hidden></div>
-        <details id="browser-diagnostic-details" class="browser-diagnostic-details" hidden>
-          <summary>Browser and network diagnostics</summary>
-          <pre id="browser-diagnostic-log"></pre>
-        </details>
-        <div id="browser-surface" class="browser-surface" tabindex="0" aria-label="Playwright browser page">
-          <img id="browser-shot" alt="Live Playwright browser page. Navigate to a URL to begin.">
-        </div>
-      </section>
-      <aside id="browser-inspector">
-        <h3>Active case intelligence</h3>
-        <p id="browser-case-name">No case selected</p>
-        <div class="browser-stats">
-          <div><strong id="browser-pinned-count">0</strong><span>Pinned words</span></div>
-          <div><strong id="browser-link-count">0</strong><span>Linked URLs</span></div>
-          <div><strong id="browser-page-count">0</strong><span>Crawled pages</span></div>
-          <div><strong id="browser-match-count">0</strong><span>Matched pages</span></div>
-        </div>
-        <h4>Pinned words</h4>
-        <div id="browser-pinned-list" class="browser-chip-list">No pinned words.</div>
-        <h4>Linked URLs</h4>
-        <div id="browser-linked-list" class="browser-linked-list">No linked URLs.</div>
-        <h4>Current page inspection</h4>
-        <p id="browser-page-url" class="browser-side-note">No page loaded.</p>
-        <div class="browser-stats browser-page-stats">
-          <div><strong id="browser-form-count">0</strong><span>Forms</span></div>
-          <div><strong id="browser-input-count">0</strong><span>Inputs</span></div>
-          <div><strong id="browser-visible-count">0</strong><span>Visible</span></div>
-          <div><strong id="browser-hidden-count">0</strong><span>Hidden</span></div>
-        </div>
-        <div id="browser-form-list" class="browser-form-list">No forms detected.</div>
-        <h4>Inputs and controls</h4>
-        <div class="browser-table-scroll">
-          <table><thead><tr><th>Form</th><th>Field</th><th>Type</th><th>Visibility</th><th>Flags</th></tr></thead>
-            <tbody id="browser-field-rows"></tbody></table>
-        </div>
-      </aside>
-    </div>
+    <header><h2>Browser</h2></header>
+    <section><p>The native OpenWorld Browser is opening in this workspace.</p></section>
   </div>
   <div id="processes" class="view" hidden>
     <header><h2>Background processes</h2><div class="tools"><button id="resume-all-processes" type="button" hidden>Resume all interrupted</button><button id="process-refresh" data-icon="refresh" type="button">Refresh</button></div></header>
@@ -196,15 +143,15 @@
         </div>
       </section>
       <aside class="sqli-browser-panel">
-        <h3>Live Playwright browser</h3>
-        <p id="sqli-browser-status" class="browser-note">No page loaded.</p>
-        <div class="sqli-browser-shot-wrap"><img id="sqli-browser-shot" alt="Playwright page preview"></div>
+        <h3>Isolated page inspector</h3>
+        <p id="sqli-browser-status" class="browser-note">No page inspected.</p>
+        <p class="browser-note">The inspector inventories controls without reading their current values. Use the native Browser workspace for live page interaction.</p>
         <div class="sqli-live-status">
           <div><span>Current step</span><strong id="sqli-current-step">Idle</strong></div>
           <div><span>Parameters tested</span><strong id="sqli-tested-count">0</strong></div>
           <div><span>Maximum requests</span><strong id="sqli-request-count">0</strong></div>
         </div>
-        <p class="browser-note">The page preview is a screenshot of the isolated browser. The live log records each bounded GET request and response observation.</p>
+        <p class="browser-note">The live log records each bounded GET request and response observation. No page screenshots are used.</p>
       </aside>
     </div>
     <section>
@@ -240,6 +187,8 @@
     </div>
   </section>
 </div>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="qt_bridge.js"></script>
 <script src="app.js"></script>
 <script src="cases.js"></script>
 <script src="processes.js"></script>
