@@ -25,10 +25,12 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 ## Run from source
 
 1. Install Python 3.10 or newer.
-2. Open the repository root: the folder that directly contains both index.html and main.py. A GitHub ZIP extracts into an outer openworld-main folder; open that inner folder, not its parent.
+2. Open the repository root: the folder that directly contains both app_shell.html and main.py. A GitHub ZIP extracts into an outer openworld-main folder; open that inner folder, not its parent.
 3. Install dependencies: python -m pip install -r requirements.txt.
 4. Run python main.py. The launcher resolves its own folder, so it can also be started from a shortcut or another working directory.
 5. The native browser uses Qt WebEngine bundled with PySide6. On first SQLi page inspection, OpenWorld installs the separate Playwright Chromium runtime if it is missing; this requires an internet connection.
+
+`app_shell.html` is the canonical application shell loaded by Qt. `index.html` is retained as a tiny redirect for older installed launchers that still validate that legacy filename; it is not loaded by the current desktop host.
 
 The application stores job data under the current user's local application-data directory. Case findings continue to use the existing cases.sqlite3 database beside the project, so existing investigations are retained.
 
@@ -42,7 +44,7 @@ Use the application for public information and systems you own or are explicitly
 
 ## Native browser
 
-The Browser workspace is an OpenWorld-owned Qt WebEngine/Chromium browser, rendered directly in the desktop window. It does not launch Google Chrome and does not use screenshots for page interaction. It supports multiple tabs, persistent cookies, bookmarks, history, downloads, find-in-page, page navigation, and a live DOM inspector. Browser cookies and storage are held in a dedicated OpenWorld profile, separate from the application shell and the user's everyday browser profiles.
+The Browser workspace is an OpenWorld-owned Qt WebEngine/Chromium browser, rendered in the central workspace while the left OpenWorld navigation and case panel remain visible. It does not launch Google Chrome and does not use screenshots for page interaction. It supports multiple tabs, selectable address-bar search engines, bookmarks, history, downloads, find-in-page, zoom, and a live DOM inspector. The search-engine selector supports DuckDuckGo, Google, Bing, Brave and Startpage. The browser settings button immediately left of Go controls same-host filtering, URL sorting, a 50–500 page search limit and optional bounded parallel link search. Enter text in the Search linked pages box in the inspector to search page content across discovered links; when parallel mode is enabled, up to eight pages are loaded concurrently through the browser profile and matching snippets are listed. Browser cookies and storage are held in a dedicated OpenWorld profile, separate from the application shell and the user's everyday browser profiles.
 
 Only the local application shell receives the Python bridge. Remote pages in the native browser use a separate WebEngine profile and do not receive the privileged application bridge. The SQLi Tester still uses Playwright for bounded, isolated form inventory; it no longer displays screenshots.
 

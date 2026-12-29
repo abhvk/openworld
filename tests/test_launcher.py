@@ -8,14 +8,14 @@ from launcher import find_app_root, is_valid_app, should_skip_update
 def write_project_files(folder: Path):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "main.py").write_text("print('OpenWorld')", encoding="utf-8")
-    (folder / "index.html").write_text("<html></html>", encoding="utf-8")
+    (folder / "app_shell.html").write_text("<html></html>", encoding="utf-8")
 
 
-def test_valid_app_requires_both_startup_files(tmp_path):
+def test_valid_app_requires_main_and_application_shell(tmp_path):
     write_project_files(tmp_path)
 
     assert is_valid_app(tmp_path)
-    (tmp_path / "index.html").unlink()
+    (tmp_path / "app_shell.html").unlink()
     assert not is_valid_app(tmp_path)
 
 
@@ -53,3 +53,25 @@ def test_saved_sha_is_not_trusted_when_local_folder_is_broken(tmp_path):
     assert should_skip_update(
         tmp_path, state, "abhvk/openworld", "a" * 40
     )
+
+
+def test_launcher_requires_the_named_qt_shell(tmp_path):
+    from launcher import REQUIRED_APP_FILES
+
+    write_project_files(tmp_path)
+    (tmp_path / "app_shell.html").rename(tmp_path / "legacy.html")
+    assert REQUIRED_APP_FILES == ("main.py", "app_shell.html")
+    assert not is_valid_app(tmp_path)
+
+
+def test_backend_layout_recognizes_app_shell_entrypoint(tmp_path):
+    from backend import inspect_app_layout
+
+    write_project_files(tmp_path)
+    (tmp_path / "main.py").write_text("print('OpenWorld')", encoding="utf-8")
+    result = inspect_app_layout(tmp_path)
+
+    assert result["ready"] is True
+    assert result["files"]["main.py"] is True
+    assert result["files"]["app_shell.html"] is True
+    assert "index.html" not in result["files"]

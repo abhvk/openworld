@@ -15,7 +15,7 @@ from PySide6.QtCore import QObject, QTimer, Signal, Slot, QUrl
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QMainWindow, QStackedWidget
+from PySide6.QtWidgets import QApplication, QMainWindow, QSplitter
 
 from backend import Api
 from openworld.config import DATA_DIR
@@ -24,7 +24,7 @@ from openworld.tor import load_settings
 
 
 APP_ROOT = Path(__file__).resolve().parent.parent
-INDEX_FILE = APP_ROOT / "index.html"
+SHELL_FILE = APP_ROOT / "app_shell.html"
 
 BRIDGE_API_METHODS = frozenset({
     "submit_job", "job_status", "cancel_job", "requirements", "version",
@@ -127,8 +127,12 @@ class MainWindow(QMainWindow):
         self.api = Api()
         self.api._window = _CloseNotifier(self)
 
-        self.stack = QStackedWidget(self)
-        self.setCentralWidget(self.stack)
+        # Keep the existing HTML navigation/case panel visible at the left.
+        # The native browser occupies the central workspace beside it.
+        self.workspace = QSplitter(Qt.Orientation.Horizontal, self)
+        self.workspace.setChildrenCollapsible(False)
+        self.workspace.setHandleWidth(3)
+        self.setCentralWidget(self.workspace)
 
         self.shell_profile = self._persistent_profile(
             "OpenWorldApplication", DATA_DIR / "application-profile"
@@ -152,14 +156,17 @@ class MainWindow(QMainWindow):
         self.browser = NativeBrowserWidget(
             self.api, tor_settings=tor_settings, tor_active=tor_active, parent=self
         )
-        self.stack.addWidget(self.shell_view)
-        self.stack.addWidget(self.browser)
+        self.workspace.addWidget(self.shell_view)
+        self.workspace.addWidget(self.browser)
+        self.workspace.setStretchFactor(0, 1)
+        self.workspace.setStretchFactor(1, 1)
+        self.browser.hide()
 
         self.bridge.openBrowserRequested.connect(self.open_browser)
         self.bridge.returnToAppRequested.connect(self.return_to_app)
         self.closeRequested.connect(self.close)
 
-        self.shell_view.load(QUrl.fromLocalFile(str(INDEX_FILE)))
+        self.shell_view.load(QUrl.fromLocalFile(str(SHELL_FILE)))
 
     @staticmethod
     def _persistent_profile(name, directory):
@@ -174,7 +181,13 @@ class MainWindow(QMainWindow):
         return profile
 
     def open_browser(self, url=""):
-        self.stack.setCurrentWidget(self.browser)
+        self.shell_view.setFixedWidth(250)
+        self.browser.show()
+        self.workspace.setSizes([250, max(500, self.width() - 253)])
+        self.setWindowTitle("OpenWorld · Browser")
+        self.shell_page.runJavaScript(
+            "window.setNativeBrowserMode && window.setNativeBrowserMode(true);"
+        )
         self.browser.refresh_case_list()
         if url:
             self.browser.open_url(url)
@@ -182,12 +195,16 @@ class MainWindow(QMainWindow):
             self.browser.focus_address()
 
     def return_to_app(self):
+        self.browser.hide()
+        self.shell_view.setMinimumWidth(0)
+        self.shell_view.setMaximumWidth(16777215)
+        self.workspace.setSizes([self.workspace.width(), 0])
         self.setWindowTitle("OpenWorld")
-        self.stack.setCurrentWidget(self.shell_view)
         QTimer.singleShot(
             0,
             lambda: self.shell_page.runJavaScript(
-                "window.returnFromNativeBrowser && window.returnFromNativeBrowser();"
+                "(window.setNativeBrowserMode && window.setNativeBrowserMode(false));"
+                "(window.returnFromNativeBrowser && window.returnFromNativeBrowser());"
             ),
         )
 
@@ -201,10 +218,10 @@ class MainWindow(QMainWindow):
 
 
 def run_desktop(tor_active=False):
-    if not INDEX_FILE.is_file():
+    if not SHELL_FILE.is_file():
         raise FileNotFoundError(
-            "OpenWorld cannot start: index.html must be beside main.py. "
-            f"Expected: {INDEX_FILE}"
+            "OpenWorld cannot start: app_shell.html must be beside main.py. "
+            f"Expected: {SHELL_FILE}"
         )
     app = QApplication(sys.argv)
     app.setApplicationName("OpenWorld")
