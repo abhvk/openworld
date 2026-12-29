@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenWorld</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside>
+  <h1>OpenWorld</h1>
+  <h2>History</h2>
+  <ul id="history"></ul>
+  <button id="clear">Clear history</button>
+</aside>
+<main>
+  <input id="target" placeholder="Domain or IP, like example.com" autofocus>
+  <nav>
+    <button data-tool="dns">DNS</button>
+    <button data-tool="whois">WHOIS</button>
+    <button data-tool="headers">HTTP headers</button>
+    <button data-tool="page">Page links</button>
+    <button data-tool="ping">Ping</button>
+    <button data-tool="nslookup">NSLookup</button>
+    <button data-tool="tracert">Traceroute</button>
+  </nav>
+  <div id="results"></div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
