@@ -21,7 +21,7 @@ STATE = ROOT / "state.json"
 FLAG = ROOT / "update.flag"
 
 UV = [str(HERE / "uv.exe"), "run", "--no-project", "--python", "3.12"]
-REQUIRED_APP_FILES = ("main.py", "index.html")
+REQUIRED_APP_FILES = ("main.py", "app_shell.html")
 
 
 def message(text, ask=False):
@@ -80,12 +80,12 @@ def find_app_root(extraction_root):
     candidates = {
         main_file.parent.resolve()
         for main_file in extraction_root.rglob("main.py")
-        if (main_file.parent / "index.html").is_file()
+        if (main_file.parent / "app_shell.html").is_file()
     }
     if not candidates:
         raise RuntimeError(
             "The downloaded ZIP does not contain a folder with both "
-            "main.py and index.html."
+            "main.py and app_shell.html."
         )
 
     # GitHub archives normally have one wrapper directory. Choosing the shallowest
