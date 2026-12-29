@@ -82,9 +82,9 @@ def test_duplicate_suggestions_are_review_only_and_type_scoped(tmp_path, monkeyp
     with case_module._database() as db:
         from openworld.case_intelligence import _ensure_entity, now_text
         observed = now_text()
-        first = _ensure_entity(db, case_id, "domain", "exampleorganization.com", observed)
-        second = _ensure_entity(db, case_id, "domain", "exampleorganizatlon.com", observed)
-        third = _ensure_entity(db, case_id, "email", "admin@exampleorganization.com", observed)
+        first = _ensure_entity(db, case_id, "domain", "examplle.example.com", observed)
+        second = _ensure_entity(db, case_id, "domain", "example.example.com", observed)
+        third = _ensure_entity(db, case_id, "email", "admin@differentdomain.com", observed)
     suggestions = store.case(case_id)["duplicate_suggestions"]
     assert any(
         {item["entity_a_id"], item["entity_b_id"]} == {first, second}
@@ -256,3 +256,44 @@ def test_canonical_entity_with_existing_aliases_cannot_be_merged_away(tmp_path, 
     store.merge_entities(case_id, entities["alpha.example.com"]["id"], entities["beta.example.com"]["id"])
     with pytest.raises(ValueError, match="already has merged aliases"):
         store.merge_entities(case_id, entities["beta.example.com"]["id"], entities["gamma.example.com"]["id"])
+
+
+def test_merge_undo_preserves_relationship_review_changes_made_after_merge(tmp_path, monkeypatch):
+    store, case_id = make_store(tmp_path, monkeypatch)
+    store.save(case_id, "dns", "alpha.example.com", "192.0.2.10")
+    store.save(case_id, "dns", "beta.example.com", "192.0.2.10")
+    data = store.case(case_id)
+    source = next(item for item in data["entities"] if item["value"] == "alpha.example.com")
+    target = next(item for item in data["entities"] if item["value"] == "beta.example.com")
+    source_relation = next(item for item in data["relationships"] if item["source_id"] == source["id"])
+    target_relation = next(item for item in data["relationships"] if item["source_id"] == target["id"])
+    merge = store.merge_entities(case_id, source["id"], target["id"])
+
+    store.set_relationship_verification(case_id, target_relation["id"], "disputed", "New review after merge.")
+    store.undo_entity_merge(case_id, merge["merge_id"])
+    relationships = store.case(case_id)["relationships"]
+    restored_source = next(item for item in relationships if item["id"] == source_relation["id"])
+    preserved_target = next(item for item in relationships if item["id"] == target_relation["id"])
+    assert restored_source["verification_status"] == "disputed"
+    assert restored_source["verification_note"] == "New review after merge."
+    assert restored_source["is_active"] == 1
+    assert preserved_target["verification_status"] == "disputed"
+    assert preserved_target["verification_note"] == "New review after merge."
+
+
+def test_undoing_a_merge_is_blocked_until_newer_merge_is_undone(tmp_path, monkeypatch):
+    store, case_id = make_store(tmp_path, monkeypatch)
+    for domain, ip in (
+        ("alpha.example.com", "192.0.2.10"),
+        ("beta.example.com", "192.0.2.11"),
+        ("gamma.example.com", "192.0.2.12"),
+    ):
+        store.save(case_id, "dns", domain, ip)
+    entities = {item["value"]: item for item in store.case(case_id)["entities"]}
+    first = store.merge_entities(case_id, entities["alpha.example.com"]["id"], entities["beta.example.com"]["id"])
+    second = store.merge_entities(case_id, entities["gamma.example.com"]["id"], entities["beta.example.com"]["id"])
+
+    with pytest.raises(ValueError, match="Undo newer merges"):
+        store.undo_entity_merge(case_id, first["merge_id"])
+    store.undo_entity_merge(case_id, second["merge_id"])
+    store.undo_entity_merge(case_id, first["merge_id"])
