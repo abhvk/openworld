@@ -148,7 +148,8 @@ class Cases:
                 searchable = (str(page.get("text") or "") + " " + str(page.get("html") or "")).casefold()
                 item = dict(page)
                 item["matches"] = [term for term in terms if term.casefold() in searchable]
-                pages_by_url[item["url"]] = item
+                if item["url"] not in pages_by_url:
+                    pages_by_url[item["url"]] = item
 
         pages = sorted(pages_by_url.values(), key=lambda item: (int(item.get("depth") or 0), item.get("url", "")))
         return {
@@ -194,7 +195,10 @@ class Cases:
             body.append(
                 f"<article><h3>{title}</h3><p><a href=\"{safe_url}\">{html.escape(url)}</a></p>"
                 f"<p>Depth {int(page.get('depth') or 0)} · HTTP {int(page.get('status') or 0)} · "
-                f"Matches: {hits}</p><pre>{_highlight_text(page.get('text', ''), terms)}</pre></article>"
+                f"Matches: {hits}</p><h4>Extracted text</h4>"
+                f"<pre>{_highlight_text(page.get('text', ''), terms)}</pre>"
+                f"<details><summary>Collected HTML source</summary>"
+                f"<pre>{_highlight_text(page.get('html', ''), terms)}</pre></details></article>"
             )
         folder = Path.home() / "Downloads"
         folder.mkdir(parents=True, exist_ok=True)

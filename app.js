@@ -5,7 +5,7 @@ function drawHistory() {
   $("past").replaceChildren(...past.map(t => {
     const li = document.createElement("li");
     li.textContent = t;
-    li.onclick = () => { $("target").value = t; show("lookup"); };
+    li.onclick = () => { $("target").value = t; updateLookupBreakdown(); show("lookup"); };
     return li;
   }));
   localStorage.setItem("history", JSON.stringify(past));
