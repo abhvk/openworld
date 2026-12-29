@@ -14,6 +14,8 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 - Nearby Wi-Fi access-point inventory
 - Authorized, bounded SQL injection indicator checks for one supplied GET endpoint
 - Investigation cases, saved findings, table-first case explorer, optional relationship graph and HTML report export
+- Case evidence vault with compressed immutable snapshots, SHA-256 integrity checks, source metadata and collection timestamps
+- Automatic case entity register for domains, IP addresses, URLs and email addresses, with evidence-linked relationships and an activity audit trail
 - Native, tabbed Chromium browser with its own persistent OpenWorld profile, bookmarks, history, downloads and find-in-page
 - Browser DOM inventory for forms and controls, plus case-pinned word highlighting and linked-URL inspection
 - Optional local Tor SOCKS proxy configuration for onion addresses in the native browser
@@ -32,7 +34,15 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 
 `app_shell.html` is the canonical application shell loaded by Qt. `index.html` is retained as a tiny redirect for older installed launchers that still validate that legacy filename; it is not loaded by the current desktop host.
 
-The application stores job data under the current user's local application-data directory. Case findings continue to use the existing cases.sqlite3 database beside the project, so existing investigations are retained.
+Job and case databases are stored under the current user's application-data directory (`%LOCALAPPDATA%/OpenWorld` on Windows). The first run copies a legacy `cases.sqlite3` beside the project into this durable location after an SQLite integrity check. The Windows updater also preserves that legacy database before replacing the application folder. Subsequent app updates therefore do not replace or delete case data.
+
+## Case evidence and entity intelligence
+
+Each saved case finding creates an evidence record with a stable reference such as `OW-E12`, source module, target, collection timestamp, content type, original byte length and SHA-256 digest. Evidence snapshots are compressed in SQLite and are not overwritten by later collections. The Case Explorer can inspect a snapshot and verifies its digest against the stored payload. The HTML report includes evidence references, hashes, integrity status, entity inventory and relationships.
+
+OpenWorld currently extracts domains, IP addresses, URLs and email addresses from lookup results and crawled pages. It indexes observations per case and records explicit relationships such as `resolves_to`, `has_subdomain`, `links_to`, `hosted_on`, `uses_nameserver`, `has_mx` and `mentions_email`, each linked to the evidence record that supports it. The entity register is a correlation aid, not identity attribution: automatically extracted relationships should be reviewed against their underlying evidence before drawing conclusions.
+
+The case activity list records case creation, evidence collection and pinned-term changes. Evidence content remains local to the user's computer; this release does not upload case records to a remote service or encrypt the SQLite database.
 
 ## Background execution
 
