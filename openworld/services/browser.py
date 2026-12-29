@@ -152,12 +152,14 @@ class PlaywrightBrowser:
             try:
                 if request.resource_type not in ("document", "xhr", "fetch"):
                     return
+                headers = request.headers
                 metadata = observed_request_metadata(
                     request.url,
                     request.method,
-                    request.headers.get("content-type", ""),
+                    headers.get("content-type", ""),
                     request.post_data or "",
                     self._discovery_scope_url,
+                    header_names=list(headers.keys()),
                 )
                 if metadata:
                     metadata["resource_type"] = request.resource_type
@@ -462,11 +464,22 @@ class PlaywrightBrowser:
             }"""
         )
         self._annotate_candidates(analysis)
+        cookie_names = []
+        try:
+            cookie_names = [
+                str(cookie.get("name") or "")
+                for cookie in self._context.cookies([analysis.get("url", "")])[:120]
+                if isinstance(cookie, dict) and cookie.get("name")
+            ]
+        except Exception:
+            # Cookie enumeration is optional; never interrupt passive DOM inspection.
+            pass
         analysis["discovered_parameters"] = build_parameter_inventory(
             analysis.get("url", ""),
             links=analysis.get("links", []),
             forms=analysis.get("forms_detail", []),
             observed_requests=self._observed_sqli_requests,
+            cookie_names=cookie_names,
         )
         analysis.pop("links", None)
         counts = analysis.setdefault("counts", {})
