@@ -1,6 +1,6 @@
 # OpenWorld
 
-A Windows desktop OSINT and network-intelligence workstation built with Python, pywebview, HTML, CSS and JavaScript.
+A Windows desktop OSINT and network-intelligence workstation built with Python, PySide6, Qt WebEngine, HTML, CSS and JavaScript.
 
 ## Current capabilities
 
@@ -14,8 +14,9 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 - Nearby Wi-Fi access-point inventory
 - Authorized, bounded SQL injection indicator checks for one supplied GET endpoint
 - Investigation cases, saved findings, table-first case explorer, optional relationship graph and HTML report export
-- Playwright browser with a persistent OpenWorld profile, optional visible Chrome session, and navigation diagnostics
-- Browser DOM inventory for forms, inputs, visibility and control metadata, plus active-case pinned-word and linked-URL side panel
+- Native, tabbed Chromium browser with its own persistent OpenWorld profile, bookmarks, history, downloads and find-in-page
+- Browser DOM inventory for forms and controls, plus case-pinned word highlighting and linked-URL inspection
+- Optional local Tor SOCKS proxy configuration for onion addresses in the native browser
 - Background process monitor for OpenWorld jobs, including cooperative cancellation
 - Background job execution with bounded I/O and browser worker pools
 - SQLite job persistence, progress, cancellation requests, recovery after restart and a live in-app process list
@@ -27,7 +28,7 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 2. Open the repository root: the folder that directly contains both index.html and main.py. A GitHub ZIP extracts into an outer openworld-main folder; open that inner folder, not its parent.
 3. Install dependencies: python -m pip install -r requirements.txt.
 4. Run python main.py. The launcher resolves its own folder, so it can also be started from a shortcut or another working directory.
-5. On first browser use, OpenWorld installs the Playwright Chromium runtime if it is missing. This requires an internet connection.
+5. The native browser uses Qt WebEngine bundled with PySide6. On first SQLi page inspection, OpenWorld installs the separate Playwright Chromium runtime if it is missing; this requires an internet connection.
 
 The application stores job data under the current user's local application-data directory. Case findings continue to use the existing cases.sqlite3 database beside the project, so existing investigations are retained.
 
@@ -39,11 +40,17 @@ Network lookups run in a bounded I/O pool. Depth-limited URL crawling runs in a 
 
 Use the application for public information and systems you own or are explicitly authorized to assess. Collection is passive by default; the app does not attempt credential extraction, authentication bypass or exploitation. Results depend on public registries, DNS resolvers, network configuration and source availability.
 
-## Browser sessions
+## Native browser
 
-The Browser tab uses a dedicated persistent profile under the OpenWorld application data directory. It does not reuse the user's everyday Chrome profile. For pages that require a normal interactive sign-in or verification step, enable **Use visible Chrome window**; OpenWorld prefers installed Google Chrome and falls back to its Playwright Chromium build. Sign in or complete any challenge manually. Cookies and session state in this dedicated profile persist between OpenWorld launches. Sites may still deny automated browser sessions; use **Open externally** when a site blocks Playwright. OpenWorld does not bypass sign-in, rate limits or access checks.
+The Browser workspace is an OpenWorld-owned Qt WebEngine/Chromium browser, rendered directly in the desktop window. It does not launch Google Chrome and does not use screenshots for page interaction. It supports multiple tabs, persistent cookies, bookmarks, history, downloads, find-in-page, page navigation, and a live DOM inspector. Browser cookies and storage are held in a dedicated OpenWorld profile, separate from the application shell and the user's everyday browser profiles.
 
-Browser diagnostics show the main document's HTTP status plus selected request failures and page errors. Query values are redacted in displayed network URLs.
+Only the local application shell receives the Python bridge. Remote pages in the native browser use a separate WebEngine profile and do not receive the privileged application bridge. The SQLi Tester still uses Playwright for bounded, isolated form inventory; it no longer displays screenshots.
+
+### Onion addresses and Tor
+
+The native browser can open `.onion` addresses when a Tor client is already running locally and OpenWorld is configured to use its SOCKS proxy. Open **Tor settings**, enable the proxy, and choose the local SOCKS endpoint. A Tor service commonly listens on `127.0.0.1:9050`; Tor Browser commonly uses `127.0.0.1:9150` while Tor Browser is running. Restart OpenWorld after changing the setting.
+
+OpenWorld does not bundle or start Tor. The proxy setting applies to the native Qt WebEngine browser only; Lookup, SQLi automation, crawlers and Python background requests do not use Tor. OpenWorld checks that the local service responds to a SOCKS5 handshake; this still does not prove that Tor has bootstrapped or that traffic is anonymous. Ordinary Chromium through Tor is not equivalent to Tor Browser and does not provide Tor Browser's anti-fingerprinting protections. Do not treat this mode as a guarantee of anonymity. For anonymity-sensitive browsing, use the official Tor Browser.
 
 ## SQL injection testing
 
