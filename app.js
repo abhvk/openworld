@@ -207,7 +207,18 @@ async function checkVersion() {
       : v.update
         ? "A newer version is available.\n\nWhat changed:\n" + v.notes + "\n\nAutomatic installation is disabled; review updates before installing."
         : "You're up to date.";
-    $("info").textContent = "Installed: " + (v.current || "unknown") + "\nLatest: " + v.latest + "\n\n" + status;
+    const files = v.entrypoints || {};
+    const fileStatus = ["index.html", "main.py"].map(name =>
+      name + ": " + (files[name] ? "found" : "MISSING")).join("\n");
+    const layoutStatus = v.app_ready
+      ? "Application files: OK"
+      : "Application files are incomplete. Open the repository root containing index.html and main.py."; 
+    $("info").textContent = "Installed: " + (v.current || "unknown") +
+      "\nLatest: " + v.latest +
+      "\nApp folder: " + (v.app_root || "unknown") +
+      "\n" + fileStatus +
+      "\n" + layoutStatus +
+      "\n\n" + status;
   } catch (e) {
     $("info").textContent = "Couldn't check: " + e.message;
   }
