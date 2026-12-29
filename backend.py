@@ -14,6 +14,7 @@ from cases import Cases
 from openworld.jobs import JobManager
 from openworld.services.intelligence import ip_rdap
 from openworld.services.validation import clean_target
+from openworld.services.sqli import redact_url as redact_sqli_url, scan_sql_injection, validate_scan_url
 
 DATA = Path(__file__).resolve().parent.parent
 REPO = "abhvk/openworld"
@@ -30,14 +31,18 @@ class Api(Cases):
     def shutdown(self):
         self.jobs.close()
 
-    def _run_job(self, tool, target, case_id, cancelled):
+    def _run_job(self, tool, target, case_id, cancelled, report=None):
         if cancelled.is_set():
             return ""
-        result = self.command(tool, target) if tool in COMMANDS else getattr(self, tool)(target)
+        if tool == "sqli":
+            result = scan_sql_injection(target, cancelled, report=report)
+        else:
+            result = self.command(tool, target) if tool in COMMANDS else getattr(self, tool)(target)
         if cancelled.is_set():
             return ""
         if case_id:
-            self.save(case_id, tool, target, result)
+            saved_target = redact_sqli_url(target) if tool == "sqli" else target
+            self.save(case_id, tool, saved_target, result)
         return result
 
     def submit_job(self, tool, target, case_id=0):
@@ -63,6 +68,16 @@ class Api(Cases):
 
     def cancel_job(self, job_id):
         return self.jobs.cancel(str(job_id))
+
+    def submit_sqli(self, target, authorized=False, case_id=0):
+        if authorized is not True:
+            raise ValueError("Confirm that you own this endpoint or have explicit authorization to test it.")
+        target = validate_scan_url(target)
+        active = [job for job in self.jobs.list(100)
+                  if job["tool"] == "sqli" and job["status"] in ("queued", "running", "cancelling")]
+        if active:
+            raise RuntimeError("A SQL injection test is already running. Wait for it to finish.")
+        return self.jobs.submit("sqli", target, int(case_id or 0))
 
     def dns(self, target):
         found = socket.getaddrinfo(clean(target), None)

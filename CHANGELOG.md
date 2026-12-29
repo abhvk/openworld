@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — Authorized SQL injection indicator testing
+
+- Added a native SQLi Tester for one explicitly authorized HTTP(S) GET endpoint.
+- Added bounded quote and true/false response-differential checks with request, parameter, timeout and response-size limits.
+- Added cancellation, live job progress, structured evidence, and case saving with query-value redaction.
+- Kept testing non-destructive: no crawling, authenticated requests, access-control bypass, or database data extraction.
+
 ## 0.3.0 — Background execution and IP intelligence
 
 - Added a modular application package with per-user configuration and persistent SQLite job storage.

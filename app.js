@@ -85,7 +85,8 @@ const icons = {
   route: "M6 19h9a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h9",
   wifi: "M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0M12 20h.01",
   refresh: "M20 11a8 8 0 1 0-2 6M20 4v7h-7",
-  mail: "M3 5h18v14H3zM3 6l9 7 9-7"
+  mail: "M3 5h18v14H3zM3 6l9 7 9-7",
+  shield: "M12 3l8 3v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6zM9 12l2 2 4-4"
 };
 document.querySelectorAll("[data-icon]").forEach(b => b.insertAdjacentHTML("afterbegin",
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[b.dataset.icon] + '"/></svg>'));
@@ -154,3 +155,117 @@ async function scanWifi() {
 }
 $("scan").onclick = scanWifi;
 
+
+
+let activeSqliJob = null;
+let lastSqliEventId = 0;
+
+function appendSqliLog(message, timestamp) {
+  const log = $("sqli-log");
+  if (!log) return;
+  const stamp = timestamp ? new Date(timestamp).toLocaleTimeString() : new Date().toLocaleTimeString();
+  const clean = String(message ?? "").replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, " ");
+  const lines = (log.textContent + (log.textContent ? "\n" : "") + "[" + stamp + "] " + clean).split("\n");
+  log.textContent = lines.slice(-300).join("\n");
+  log.scrollTop = log.scrollHeight;
+}
+
+function renderSqliResult(raw) {
+  let data;
+  try { data = JSON.parse(raw); }
+  catch { throw new Error("The scanner returned unreadable results."); }
+  const findings = Array.isArray(data.findings) ? data.findings : [];
+  const observations = Array.isArray(data.observations) ? data.observations : [];
+  $("sqli-summary").textContent =
+    (data.status === "potential_indicators" ? "Potential indicators found" :
+      data.status === "cancelled" ? "Scan cancelled" : "No indicators observed") +
+    " · " + (data.parameters_tested || 0) + " parameter(s) tested · " +
+    (data.requests_planned_max || 0) + " maximum requests";
+  $("sqli-findings").replaceChildren(...findings.map(item => {
+    const tr = document.createElement("tr");
+    [item.parameter, item.type, item.severity, item.confidence, item.evidence].forEach(value => {
+      const td = document.createElement("td");
+      td.textContent = String(value || "");
+      tr.append(td);
+    });
+    if (item.severity === "High") tr.cells[2].className = "missing";
+    return tr;
+  }));
+  $("sqli-observations").textContent = observations.join("\\n") || "No additional observations.";
+  $("sqli-limitations").textContent = data.limitations || "Results require manual verification; no indicators does not prove security.";
+}
+
+$("sqli-authorized").onchange = () => {
+  $("sqli-run").disabled = !$("sqli-authorized").checked;
+};
+
+$("sqli-run").onclick = async () => {
+  const url = $("sqli-url").value.trim();
+  if (!url) return $("sqli-url").focus();
+  if (!$("sqli-authorized").checked) {
+    $("sqli-job-status").textContent = "Confirm authorization before starting a test.";
+    return;
+  }
+  $("sqli-run").disabled = true;
+  $("sqli-cancel").hidden = true;
+  $("sqli-log").textContent = "";
+  lastSqliEventId = 0;
+  $("sqli-state").textContent = "SUBMITTING";
+  $("sqli-job-status").textContent = "Submitting bounded endpoint test...";
+  appendSqliLog("Authorization confirmed in the interface. Submitting one endpoint URL.");
+  try {
+    const job = await window.pywebview.api.submit_sqli(url, true, Number($("case").value) || 0);
+    activeSqliJob = job.id;
+    $("sqli-cancel").hidden = false;
+    $("sqli-cancel").disabled = false;
+    while (true) {
+      const current = await window.pywebview.api.job_status(job.id);
+      if (!current) throw new Error("The background job could not be found.");
+      $("sqli-job-status").textContent = current.status.toUpperCase() + " · " + current.progress + "%";
+      for (const event of (current.events || [])) {
+        if (Number(event.id) > lastSqliEventId) {
+          appendSqliLog(event.message || event.status, event.created_at);
+          lastSqliEventId = Number(event.id);
+        }
+      }
+      $("sqli-state").textContent = current.status.toUpperCase();
+      if (current.status === "completed") {
+        renderSqliResult(current.output || "{}");
+        appendSqliLog("Assessment completed. Review the evidence; verify findings manually.");
+        break;
+      }
+      if (current.status === "failed") {
+        appendSqliLog("ERROR: " + (current.error || "The test failed."));
+        $("sqli-job-status").textContent = "Test failed: " + (current.error || "Unknown error");
+        break;
+      }
+      if (current.status === "cancelled") {
+        appendSqliLog("Test cancelled.");
+        $("sqli-job-status").textContent = "Test cancelled.";
+        break;
+      }
+      if (current.status === "cancelling") $("sqli-cancel").disabled = true;
+      await wait(650);
+    }
+  } catch (e) {
+    appendSqliLog("ERROR: " + e.message);
+    $("sqli-job-status").textContent = "Test failed: " + e.message;
+  } finally {
+    activeSqliJob = null;
+    $("sqli-cancel").hidden = true;
+    $("sqli-cancel").disabled = false;
+    $("sqli-run").disabled = !$("sqli-authorized").checked;
+  }
+};
+
+$("sqli-cancel").onclick = async () => {
+  if (!activeSqliJob) return;
+  $("sqli-cancel").disabled = true;
+  try {
+    await window.pywebview.api.cancel_job(activeSqliJob);
+    $("sqli-job-status").textContent = "Cancellation requested...";
+    appendSqliLog("Cancellation requested; the current network request may finish before stopping.");
+  } catch (e) {
+    $("sqli-job-status").textContent = "Could not cancel: " + e.message;
+  }
+};
