@@ -166,7 +166,15 @@ class PlaywrightBrowser:
             self._console_errors.append(("Page error: " + str(error))[:220])
             self._console_errors = self._console_errors[-8:]
 
+        def on_response(response):
+            try:
+                if response.request.is_navigation_request() and response.frame == self._page.main_frame:
+                    self._last_response_status = int(response.status)
+            except Exception:
+                pass
+
         self._page.on("requestfailed", on_request_failed)
+        self._page.on("response", on_response)
         self._page.on("console", on_console)
         self._page.on("pageerror", on_page_error)
 
@@ -284,7 +292,8 @@ class PlaywrightBrowser:
         if urlsplit(self._page.url).scheme.lower() not in ("http", "https"):
             raise ValueError("The page redirected outside HTTP(S); the navigation was blocked.")
         try:
-            self._page.wait_for_timeout(450)
+            delay = 1400 if (urlsplit(self._page.url).hostname or "").lower().endswith("instagram.com") else 450
+            self._page.wait_for_timeout(delay)
         except Exception:
             pass
         return self._snapshot_internal()
