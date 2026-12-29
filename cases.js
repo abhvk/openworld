@@ -432,10 +432,159 @@ function renderPage(page, terms) {
   return box;
 }
 
+function formatBytes(value) {
+  const bytes = Math.max(0, Number(value) || 0);
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+}
+
+function appendCell(row, value, className = "") {
+  const cell = document.createElement("td");
+  cell.textContent = String(value ?? "—");
+  if (className) cell.className = className;
+  row.append(cell);
+  return cell;
+}
+
+async function inspectEvidence(evidenceId) {
+  const id = caseId();
+  if (!id) return;
+  const panel = $("evidence-detail-panel");
+  const title = $("evidence-detail-title");
+  const meta = $("evidence-detail-meta");
+  const content = $("evidence-detail-content");
+  panel.hidden = false;
+  panel.open = true;
+  title.textContent = "Loading evidence...";
+  meta.textContent = "";
+  content.textContent = "";
+  try {
+    const item = await api().evidence_detail(id, evidenceId);
+    title.textContent = item.ref + " · " + item.source_tool + " · " + item.integrity.toUpperCase();
+    meta.textContent = [
+      "Target: " + item.target,
+      "Collected: " + item.collected_at,
+      "SHA-256: " + item.sha256,
+      "Original size: " + formatBytes(item.byte_length),
+      item.truncated ? "Preview truncated to 4 MiB; the complete compressed snapshot remains stored." : "Complete stored snapshot preview."
+    ].join("\n");
+    content.textContent = item.content || "(Empty evidence snapshot)";
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (error) {
+    title.textContent = "Evidence could not be opened";
+    meta.textContent = error.message;
+  }
+}
+
+function renderCaseIntelligence(data) {
+  const evidence = data.evidence || [];
+  const entities = data.entities || [];
+  const relationships = data.relationships || [];
+  const events = data.events || [];
+
+  $("evidence-summary").textContent =
+    evidence.length + " immutable snapshot(s) · " +
+    evidence.filter(item => item.integrity === "verified").length + " verified";
+  $("case-evidence-rows").replaceChildren();
+  if (!evidence.length) {
+    const row = document.createElement("tr");
+    appendCell(row, "No evidence has been collected in this case yet.", "table-empty");
+    row.firstChild.colSpan = 8;
+    $("case-evidence-rows").append(row);
+  } else {
+    evidence.forEach(item => {
+      const row = document.createElement("tr");
+      appendCell(row, item.ref, "mono");
+      appendCell(row, item.source_tool);
+      appendCell(row, item.target, "case-url-cell");
+      appendCell(row, item.collected_at);
+      appendCell(row, formatBytes(item.byte_length), "mono");
+      const hash = appendCell(row, item.sha256.slice(0, 16) + "…", "mono");
+      hash.title = item.sha256;
+      const integrity = appendCell(row, item.integrity.toUpperCase(),
+        item.integrity === "verified" ? "ok" : "missing");
+      integrity.title = "SHA-256 integrity check against the preserved snapshot";
+      const action = document.createElement("td");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Inspect";
+      button.className = "case-open-url";
+      button.onclick = () => inspectEvidence(item.id);
+      action.append(button);
+      row.append(action);
+      $("case-evidence-rows").append(row);
+    });
+  }
+
+  $("entity-summary").textContent =
+    entities.length + " entities · " + relationships.length + " evidence-linked relationships";
+  const search = ($("entity-search").value || "").trim().toLocaleLowerCase();
+  const filtered = entities.filter(item =>
+    !search || (item.entity_type + " " + item.value).toLocaleLowerCase().includes(search)
+  );
+  $("case-entity-rows").replaceChildren();
+  if (!filtered.length) {
+    const row = document.createElement("tr");
+    appendCell(row, entities.length ? "No entities match this filter." : "No entities indexed yet.", "table-empty");
+    row.firstChild.colSpan = 5;
+    $("case-entity-rows").append(row);
+  } else {
+    filtered.forEach(item => {
+      const row = document.createElement("tr");
+      appendCell(row, item.entity_type.toUpperCase());
+      appendCell(row, item.value, "case-url-cell");
+      appendCell(row, item.observations, "mono");
+      appendCell(row, item.first_seen);
+      appendCell(row, item.last_seen);
+      $("case-entity-rows").append(row);
+    });
+  }
+
+  $("case-relationship-rows").replaceChildren();
+  if (!relationships.length) {
+    const row = document.createElement("tr");
+    appendCell(row, "No relationships have been established from collected evidence yet.", "table-empty");
+    row.firstChild.colSpan = 5;
+    $("case-relationship-rows").append(row);
+  } else {
+    relationships.forEach(item => {
+      const row = document.createElement("tr");
+      appendCell(row, item.source_type + " · " + item.source_value, "case-url-cell");
+      appendCell(row, item.relationship_type);
+      appendCell(row, item.target_type + " · " + item.target_value, "case-url-cell");
+      appendCell(row, "OW-E" + item.evidence_id, "mono");
+      appendCell(row, Math.round(Number(item.confidence) * 100) + "%", "mono");
+      $("case-relationship-rows").append(row);
+    });
+  }
+
+  $("case-activity-summary").textContent = events.length + " recent event(s)";
+  $("case-activity-list").replaceChildren();
+  if (!events.length) {
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = "Case creation, collection and watchword events will appear here.";
+    $("case-activity-list").append(note);
+  } else {
+    events.forEach(item => {
+      const row = document.createElement("div");
+      row.className = "case-activity-row";
+      const message = document.createElement("strong");
+      message.textContent = item.message;
+      const meta = document.createElement("span");
+      meta.textContent = item.event_type + " · " + item.created_at;
+      row.append(message, meta);
+      $("case-activity-list").append(row);
+    });
+  }
+}
+
 async function loadCase() {
   const id = caseId();
   const data = id ? await api().case(id) :
-    { findings: [], links: [], pages: [], pinned_terms: [], matched_pages: 0 };
+    { findings: [], links: [], pages: [], pinned_terms: [], matched_pages: 0,
+      evidence: [], entities: [], relationships: [], events: [] };
   const pages = data.pages || [];
   const terms = data.pinned_terms || [];
   $("casenote").textContent = id
@@ -445,6 +594,9 @@ async function loadCase() {
   renderPinnedTerms(terms, id);
   drawMap(data.links || [], pages);
   drawCaseTable(data.links || [], pages);
+  renderCaseIntelligence(data);
+  $("evidence-detail-panel").hidden = true;
+  $("evidence-detail-panel").open = false;
 
   $("findings").replaceChildren(...data.findings.map(f => {
     const box = document.createElement("section");
@@ -474,6 +626,11 @@ async function loadCase() {
     pageHost.append(section);
   }
 }
+
+$("entity-search").addEventListener("input", () => {
+  const id = caseId();
+  if (id && !$("cases").hidden) loadCase();
+});
 
 $("case").onchange = () => {
   if (!$("cases").hidden) loadCase();
