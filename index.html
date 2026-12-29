@@ -10,7 +10,9 @@
 <aside id="side">
   <h1>OpenWorld</h1>
   <button class="nav active" data-view="lookup" data-icon="search">Lookup</button>
-  <button class="nav" data-view="cases" data-icon="box">Case map</button>
+  <button class="nav" data-view="cases" data-icon="box">Case explorer</button>
+  <button class="nav" data-view="browser" data-icon="globe">Browser</button>
+  <button class="nav" data-view="processes" data-icon="activity">Background processes</button>
   <button class="nav" data-view="cases" data-focus="pinnedword" data-icon="pin">Pinned words</button>
   <button class="nav" data-view="wifi" data-icon="wifi">Networks</button>
   <button class="nav" data-view="sqli" data-icon="shield">SQLi Tester</button>
@@ -67,12 +69,67 @@
         <button id="map-reset" type="button">Reset filters</button>
       </div>
     </div>
-    <div class="map-legend"><span class="legend-node"></span> Crawled URL <span class="legend-match"></span> Pinned-word match</div>
-    <div id="map-viewport" tabindex="0" aria-label="Scrollable case relationship map">
-      <svg id="map" viewBox="0 0 1100 760" role="img" aria-label="Case relationship map"></svg>
+    <div class="case-view-switch" role="group" aria-label="Case data display">
+      <button id="case-table-view" class="selected" type="button">URL table</button>
+      <button id="case-graph-view" type="button">Relationship graph</button>
     </div>
+    <section id="case-table-panel" class="case-table-panel">
+      <div id="case-table-note" class="case-table-note">Select a case to inspect saved URLs and related entities.</div>
+      <div class="case-table-scroll">
+        <table id="case-url-table">
+          <thead><tr><th>Level</th><th>Page / entity</th><th>HTTP</th><th>Pinned matches</th><th>Address</th><th></th></tr></thead>
+          <tbody id="case-url-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section id="case-graph-panel" hidden>
+      <div class="map-legend"><span class="legend-node"></span> Crawled URL <span class="legend-match"></span> Pinned-word match</div>
+      <div id="map-viewport" tabindex="0" aria-label="Scrollable case relationship map">
+        <svg id="map" viewBox="0 0 1100 760" role="img" aria-label="Case relationship map"></svg>
+      </div>
+    </section>
     <div id="findings"></div>
     <div id="case-pages"></div>
+  </div>
+  <div id="browser" class="view" hidden>
+    <header><h2>Browser</h2><span id="browser-status">Ready</span></header>
+    <div id="browser-layout">
+      <section class="browser-main">
+        <div class="browser-toolbar">
+          <button id="browser-back" type="button" title="Back" disabled>←</button>
+          <button id="browser-forward" type="button" title="Forward" disabled>→</button>
+          <button id="browser-reload" type="button" title="Reload">Reload</button>
+          <input id="browser-address" type="url" spellcheck="false" placeholder="https://example.com">
+          <button id="browser-go" type="button">Go</button>
+          <button id="browser-open-external" type="button">Open externally</button>
+          <button id="browser-use-lookup" type="button">Use Lookup URL</button>
+        </div>
+        <p class="browser-note">Pages are displayed in a restricted embedded frame. Some sites block embedding or require browser features that this viewer does not expose; use Open externally for those pages.</p>
+        <iframe id="browser-frame" title="Restricted web page viewer" src="about:blank"
+          sandbox="allow-scripts allow-forms allow-popups allow-downloads allow-modals"
+          referrerpolicy="no-referrer"></iframe>
+      </section>
+      <aside id="browser-inspector">
+        <h3>Active case intelligence</h3>
+        <p id="browser-case-name">No case selected</p>
+        <div class="browser-stats">
+          <div><strong id="browser-pinned-count">0</strong><span>Pinned words</span></div>
+          <div><strong id="browser-link-count">0</strong><span>Linked URLs</span></div>
+          <div><strong id="browser-page-count">0</strong><span>Crawled pages</span></div>
+          <div><strong id="browser-match-count">0</strong><span>Matched pages</span></div>
+        </div>
+        <h4>Pinned words</h4>
+        <div id="browser-pinned-list" class="browser-chip-list">No pinned words.</div>
+        <h4>Linked URLs</h4>
+        <div id="browser-linked-list" class="browser-linked-list">No linked URLs.</div>
+      </aside>
+    </div>
+  </div>
+  <div id="processes" class="view" hidden>
+    <header><h2>Background processes</h2><button id="process-refresh" data-icon="refresh" type="button">Refresh</button></header>
+    <p class="process-description">OpenWorld background jobs only. These are tasks started by this application, not unrelated Windows processes. Stopping a running network task is cooperative; the current request may finish or time out before it stops.</p>
+    <div id="process-summary" class="process-summary">Loading process list...</div>
+    <div id="process-list" class="process-list"></div>
   </div>
   <div id="wifi" class="view" hidden>
     <header><h2>Networks · Wi-Fi workstation</h2><button id="scan" data-icon="refresh">Refresh</button></header>
@@ -120,5 +177,7 @@
 </main>
 <script src="app.js"></script>
 <script src="cases.js"></script>
+<script src="processes.js"></script>
+<script src="browser.js"></script>
 </body>
 </html>
