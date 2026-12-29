@@ -306,6 +306,14 @@ function drawCaseTable(links, pages = []) {
         }
       };
       action.append(open);
+      if (/^https?:\/\//i.test(row.value)) {
+        const sqli = document.createElement("button");
+        sqli.type = "button";
+        sqli.className = "case-open-url";
+        sqli.textContent = "SQLi";
+        sqli.onclick = () => window.openSqliUrl(row.value);
+        action.append(sqli);
+      }
       tr.append(level, title, status, hits, address, action);
       body.append(tr);
     });
@@ -397,6 +405,12 @@ function renderPage(page, terms) {
   meta.className = "page-meta";
   meta.textContent = page.url + (page.truncated ? " · stored source truncated" : "");
   box.append(meta);
+  const pageActions = document.createElement("div");
+  pageActions.className = "tools lookup-result-actions";
+  const browse = intelActionButton("Open in Browser", () => window.openBrowserUrl(page.url));
+  const assess = intelActionButton("Open in SQLi", () => window.openSqliUrl(page.url));
+  pageActions.append(browse, assess);
+  box.append(pageActions);
 
   if (page.matches?.length) {
     const hits = document.createElement("p");
@@ -583,6 +597,315 @@ function renderCaseIntelligence(data) {
   }
 }
 
+
+let currentIntelData = null;
+let selectedIntelEntityId = 0;
+let intelGraphZoom = 1;
+let caseMapZoom = 1;
+
+function setCaseMapZoom(value) {
+  caseMapZoom = Math.max(0.5, Math.min(2.2, Number(value) || 1));
+  const svg = $("map");
+  if (svg) svg.style.zoom = String(caseMapZoom);
+  const reset = $("map-zoom-reset");
+  if (reset) reset.textContent = Math.round(caseMapZoom * 100) + "%";
+}
+$("map-zoom-in").onclick = () => setCaseMapZoom(caseMapZoom + 0.1);
+$("map-zoom-out").onclick = () => setCaseMapZoom(caseMapZoom - 0.1);
+$("map-zoom-reset").onclick = () => setCaseMapZoom(1);
+
+function setIntelGraphZoom(value) {
+  intelGraphZoom = Math.max(0.5, Math.min(2.4, Number(value) || 1));
+  $("intel-graph").style.zoom = String(intelGraphZoom);
+  $("intel-graph-zoom-reset").textContent = Math.round(intelGraphZoom * 100) + "%";
+}
+$("intel-graph-zoom-in").onclick = () => setIntelGraphZoom(intelGraphZoom + 0.1);
+$("intel-graph-zoom-out").onclick = () => setIntelGraphZoom(intelGraphZoom - 0.1);
+$("intel-graph-zoom-reset").onclick = () => setIntelGraphZoom(1);
+
+function setIntelView(mode) {
+  const selected = ["entities", "relationships", "graph"].includes(mode) ? mode : "entities";
+  $("intel-entities-panel").hidden = selected !== "entities";
+  $("intel-relationships-panel").hidden = selected !== "relationships";
+  $("intel-graph-panel").hidden = selected !== "graph";
+  document.querySelectorAll("[data-intel-view]").forEach(button =>
+    button.classList.toggle("selected", button.dataset.intelView === selected)
+  );
+  if (selected === "graph") renderIntelGraph();
+}
+document.querySelectorAll("[data-intel-view]").forEach(button =>
+  button.addEventListener("click", () => setIntelView(button.dataset.intelView))
+);
+
+function intelActionButton(label, handler) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "case-open-url";
+  button.textContent = label;
+  button.onclick = handler;
+  return button;
+}
+
+function intelOpenEvidence(evidenceId) {
+  show("cases");
+  inspectEvidence(evidenceId);
+}
+
+function renderIntelTables() {
+  const data = currentIntelData || { entities: [], relationships: [] };
+  const entities = data.entities || [];
+  const relationships = data.relationships || [];
+  const queryText = ($("intel-search").value || "").trim().toLocaleLowerCase();
+  const entityType = $("intel-entity-type").value;
+  const relationType = $("intel-relation-type").value;
+
+  $("intel-kpi-entities").textContent = entities.length.toLocaleString();
+  $("intel-kpi-relationships").textContent = relationships.length.toLocaleString();
+  $("intel-kpi-evidence").textContent = (data.evidence || []).length.toLocaleString();
+  $("intel-kpi-types").textContent = new Set(entities.map(item => item.entity_type)).size.toLocaleString();
+
+  const relationChoices = [...new Set(relationships.map(item => item.relationship_type))].sort();
+  const priorRelation = relationType;
+  $("intel-relation-type").replaceChildren(
+    new Option("All relationship types", ""),
+    ...relationChoices.map(value => new Option(value.replaceAll("_", " "), value))
+  );
+  $("intel-relation-type").value = relationChoices.includes(priorRelation) ? priorRelation : "";
+  const activeRelation = $("intel-relation-type").value;
+
+  const visibleEntities = entities.filter(item => {
+    const matchesQuery = !queryText ||
+      (item.entity_type + " " + item.value).toLocaleLowerCase().includes(queryText);
+    return matchesQuery && (!entityType || item.entity_type === entityType);
+  });
+  $("intel-entity-summary").textContent =
+    visibleEntities.length + " of " + entities.length + " entities · sorted by type and value";
+  $("intel-entity-rows").replaceChildren();
+  if (!visibleEntities.length) {
+    const row = document.createElement("tr");
+    appendCell(row, entities.length ? "No entities match the current filters." : "No entities indexed. Run a lookup or crawl and save the result to the active case.", "table-empty");
+    row.firstChild.colSpan = 8;
+    $("intel-entity-rows").append(row);
+  } else {
+    visibleEntities.forEach(item => {
+      const row = document.createElement("tr");
+      appendCell(row, String(item.entity_type || "").toUpperCase());
+      appendCell(row, item.value, "case-url-cell");
+      appendCell(row, item.observations, "mono");
+      appendCell(row, item.evidence_count || 0, "mono");
+      appendCell(row, item.relationship_count || 0, "mono");
+      appendCell(row, item.first_seen);
+      appendCell(row, item.last_seen);
+      const actions = document.createElement("td");
+      actions.append(intelActionButton("Details", () => inspectIntelEntity(item.id)));
+      actions.append(intelActionButton("Graph", () => {
+        selectedIntelEntityId = Number(item.id);
+        setIntelView("graph");
+      }));
+      if (item.entity_type === "url" || item.entity_type === "domain") {
+        actions.append(intelActionButton("Browser", () => window.openBrowserUrl(item.value)));
+        actions.append(intelActionButton("SQLi", () => window.openSqliUrl(item.value)));
+      }
+      row.append(actions);
+      $("intel-entity-rows").append(row);
+    });
+  }
+
+  const visibleRelationships = relationships.filter(item => {
+    const text = [item.source_type, item.source_value, item.relationship_type,
+      item.target_type, item.target_value, "OW-E" + item.evidence_id].join(" ").toLocaleLowerCase();
+    return (!queryText || text.includes(queryText)) &&
+      (!activeRelation || item.relationship_type === activeRelation);
+  });
+  $("intel-relationship-summary").textContent =
+    visibleRelationships.length + " of " + relationships.length + " relationships shown";
+  $("intel-relationship-rows").replaceChildren();
+  if (!visibleRelationships.length) {
+    const row = document.createElement("tr");
+    appendCell(row, relationships.length ? "No relationships match the current filters." : "No evidence-backed relationships are indexed yet.", "table-empty");
+    row.firstChild.colSpan = 7;
+    $("intel-relationship-rows").append(row);
+  } else {
+    visibleRelationships.forEach(item => {
+      const row = document.createElement("tr");
+      appendCell(row, item.source_type + " · " + item.source_value, "case-url-cell");
+      appendCell(row, String(item.relationship_type).replaceAll("_", " "));
+      appendCell(row, item.target_type + " · " + item.target_value, "case-url-cell");
+      appendCell(row, "OW-E" + item.evidence_id, "mono");
+      appendCell(row, Math.round(Number(item.confidence) * 100) + "%", "mono");
+      appendCell(row, item.created_at || "—");
+      const action = document.createElement("td");
+      action.append(intelActionButton("Inspect evidence", () => intelOpenEvidence(item.evidence_id)));
+      row.append(action);
+      $("intel-relationship-rows").append(row);
+    });
+  }
+  if (!$("intel-graph-panel").hidden) renderIntelGraph();
+}
+
+function addIntelGraphNode(svg, item, x, y, width, height, selected = false) {
+  const group = svgNode("g", {
+    class: "intel-node" + (selected ? " selected" : ""),
+    tabindex: 0,
+    role: "button",
+    "aria-label": item.entity_type + " " + item.value
+  });
+  group.append(svgNode("rect", { x, y, width, height }));
+  const title = svgNode("text", { x: x + 12, y: y + 28, class: "intel-node-title" });
+  title.textContent = shortNodeLabel(item.value, selected ? 34 : 27);
+  const type = svgNode("text", { x: x + 12, y: y + 49, class: "intel-node-type" });
+  type.textContent = String(item.entity_type || "").toUpperCase();
+  group.append(title, type);
+  group.addEventListener("click", () => inspectIntelEntity(item.id));
+  group.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      inspectIntelEntity(item.id);
+    }
+  });
+  svg.append(group);
+}
+
+function renderIntelGraph() {
+  if (!currentIntelData) return;
+  const entities = currentIntelData.entities || [];
+  const relationships = currentIntelData.relationships || [];
+  const selected = entities.find(item => Number(item.id) === Number(selectedIntelEntityId)) ||
+    entities.find(item => Number(item.relationship_count) > 0) || entities[0];
+  const svg = $("intel-graph");
+  svg.replaceChildren();
+  setIntelGraphZoom(intelGraphZoom);
+  if (!selected) {
+    const note = svgNode("text", { x: 36, y: 52, class: "map-empty" });
+    note.textContent = "No entity relationship data is available for this case.";
+    svg.append(note);
+    $("intel-graph-summary").textContent = "No entities indexed.";
+    return;
+  }
+  selectedIntelEntityId = Number(selected.id);
+  const edges = relationships.filter(item =>
+    Number(item.source_id) === Number(selected.id) || Number(item.target_id) === Number(selected.id)
+  );
+  const neighbours = new Map();
+  edges.forEach(edge => {
+    const isSource = Number(edge.source_id) === Number(selected.id);
+    const id = Number(isSource ? edge.target_id : edge.source_id);
+    const value = isSource ? edge.target_value : edge.source_value;
+    const type = isSource ? edge.target_type : edge.source_type;
+    if (!neighbours.has(id)) neighbours.set(id, { id, value, entity_type: type, edges: [] });
+    neighbours.get(id).edges.push(edge);
+  });
+  const neighbourList = [...neighbours.values()].slice(0, 16);
+  const centre = { x: 520, y: 350 };
+  const rootWidth = 280, rootHeight = 78, nodeWidth = 220, nodeHeight = 68;
+  neighbourList.forEach((item, index) => {
+    const angle = (-Math.PI / 2) + (Math.PI * 2 * index / Math.max(1, neighbourList.length));
+    const point = { x: centre.x + Math.cos(angle) * 255, y: centre.y + Math.sin(angle) * 245 };
+    const edge = item.edges[0];
+    const line = svgNode("line", {
+      x1: centre.x, y1: centre.y, x2: point.x, y2: point.y,
+      class: "intel-edge"
+    });
+    svg.append(line);
+    const label = svgNode("text", {
+      x: (centre.x + point.x) / 2, y: (centre.y + point.y) / 2 - 6,
+      class: "intel-edge-label", "text-anchor": "middle"
+    });
+    label.textContent = item.edges.map(value => value.relationship_type.replaceAll("_", " ")).join(" · ").slice(0, 42);
+    svg.append(label);
+    addIntelGraphNode(svg, item, point.x - nodeWidth / 2, point.y - nodeHeight / 2, nodeWidth, nodeHeight);
+  });
+  addIntelGraphNode(svg, selected, centre.x - rootWidth / 2, centre.y - rootHeight / 2,
+    rootWidth, rootHeight, true);
+  $("intel-graph-summary").textContent =
+    selected.entity_type.toUpperCase() + " · " + selected.value + " · " +
+    edges.length + " relation(s) to " + neighbours.size + " neighbour(s)" +
+    (neighbours.size > neighbourList.length ? " · showing first " + neighbourList.length : "");
+}
+
+async function inspectIntelEntity(entityId) {
+  const id = caseId();
+  if (!id) return;
+  const panel = $("intel-detail-panel");
+  panel.hidden = false;
+  $("intel-detail-title").textContent = "Loading entity...";
+  $("intel-detail-meta").textContent = "";
+  $("intel-detail-evidence").replaceChildren();
+  $("intel-detail-relationships").replaceChildren();
+  try {
+    const detail = await api().entity_detail(id, Number(entityId));
+    const entity = detail.entity;
+    selectedIntelEntityId = Number(entity.id);
+    $("intel-detail-title").textContent = entity.entity_type.toUpperCase() + " · " + entity.value;
+    $("intel-detail-meta").textContent =
+      entity.observations + " observation(s) · " + detail.evidence.length + " supporting evidence record(s) · " +
+      entity.first_seen + " to " + entity.last_seen;
+    if (!detail.evidence.length) {
+      const row = document.createElement("tr");
+      appendCell(row, "No direct evidence observation is linked to this entity.", "table-empty");
+      row.firstChild.colSpan = 6;
+      $("intel-detail-evidence").append(row);
+    } else {
+      detail.evidence.forEach(item => {
+        const row = document.createElement("tr");
+        appendCell(row, item.ref, "mono");
+        appendCell(row, item.source_tool);
+        appendCell(row, item.target, "case-url-cell");
+        appendCell(row, item.collected_at);
+        appendCell(row, item.integrity.toUpperCase(), item.integrity === "verified" ? "ok" : "missing");
+        const action = document.createElement("td");
+        action.append(intelActionButton("Inspect", () => intelOpenEvidence(item.id)));
+        row.append(action);
+        $("intel-detail-evidence").append(row);
+      });
+    }
+    if (!detail.relationships.length) {
+      const row = document.createElement("tr");
+      appendCell(row, "No connected relationships are recorded for this entity.", "table-empty");
+      row.firstChild.colSpan = 6;
+      $("intel-detail-relationships").append(row);
+    } else {
+      detail.relationships.forEach(item => {
+        const row = document.createElement("tr");
+        appendCell(row, item.source_type + " · " + item.source_value, "case-url-cell");
+        appendCell(row, item.relationship_type.replaceAll("_", " "));
+        appendCell(row, item.target_type + " · " + item.target_value, "case-url-cell");
+        appendCell(row, "OW-E" + item.evidence_id, "mono");
+        appendCell(row, Math.round(Number(item.confidence) * 100) + "%", "mono");
+        const action = document.createElement("td");
+        action.append(intelActionButton("Inspect", () => intelOpenEvidence(item.evidence_id)));
+        row.append(action);
+        $("intel-detail-relationships").append(row);
+      });
+    }
+    if (!$("intel-graph-panel").hidden) renderIntelGraph();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (error) {
+    $("intel-detail-title").textContent = "Entity details unavailable";
+    $("intel-detail-meta").textContent = error.message;
+  }
+}
+$("intel-detail-close").onclick = () => { $("intel-detail-panel").hidden = true; };
+$("intel-search").addEventListener("input", renderIntelTables);
+$("intel-entity-type").addEventListener("change", renderIntelTables);
+$("intel-relation-type").addEventListener("change", renderIntelTables);
+
+async function loadEntityIntelligence() {
+  const id = caseId();
+  $("intel-case-status").textContent = id ? "Loading active case..." : "Choose an active case.";
+  $("intel-detail-panel").hidden = true;
+  selectedIntelEntityId = 0;
+  currentIntelData = id ? await api().case(id) : {
+    evidence: [], entities: [], relationships: [], events: []
+  };
+  $("intel-case-status").textContent = id
+    ? $("case").selectedOptions[0]?.textContent || ("Case " + id)
+    : "Choose or create a case in the left sidebar.";
+  renderIntelTables();
+  setIntelView("entities");
+}
+window.loadEntityIntelligence = loadEntityIntelligence;
+
 async function loadCase() {
   const id = caseId();
   const data = id ? await api().case(id) :
@@ -638,6 +961,7 @@ $("entity-search").addEventListener("input", () => {
 
 $("case").onchange = () => {
   if (!$("cases").hidden) loadCase();
+  if (!$("intelligence").hidden) loadEntityIntelligence();
   if (!$("browser").hidden && typeof window.refreshBrowserCasePanel === "function") {
     window.refreshBrowserCasePanel();
   }
@@ -648,6 +972,7 @@ $("addcase").onclick = async () => {
   $("casename").value = "";
   await loadCases(id);
   if (!$("cases").hidden) loadCase();
+  if (!$("intelligence").hidden) loadEntityIntelligence();
   if (!$("browser").hidden && typeof window.refreshBrowserCasePanel === "function") {
     window.refreshBrowserCasePanel();
   }

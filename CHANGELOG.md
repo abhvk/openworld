@@ -7,6 +7,10 @@
 - Added compressed evidence snapshots with stable case references, source metadata, collection timestamps and SHA-256 verification.
 - Added automatic indexing for domains, IPs, URLs and email addresses, plus evidence-linked relationship records.
 - Added a case activity log and expanded HTML case exports with evidence, entities and relationship tables.
+- Added direct entity-to-evidence observation links with a backfill for existing case records.
+- Added the table-first Entity Intelligence workspace, searchable entity and relationship filters, entity evidence drill-down and focused one-hop relationship graph with zoom controls.
+- Added URL hand-offs among Lookup, the embedded Chromium Browser and the SQLi workspace, including page-level and saved-case actions.
+- Added Browser toolbar actions to send the current page to Lookup or SQLi.
 
 ## 0.5.0 — Full URL lookup, depth-limited crawl and case watchwords
 

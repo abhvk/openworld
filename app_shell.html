@@ -11,6 +11,7 @@
   <h1>OpenWorld</h1>
   <button class="nav active" data-view="lookup" data-icon="search">Lookup</button>
   <button class="nav" data-view="cases" data-icon="box">Case explorer</button>
+  <button class="nav" data-view="intelligence" data-icon="route">Entity intelligence</button>
   <button class="nav" data-view="browser" data-icon="globe">Browser</button>
   <button class="nav" data-view="processes" data-icon="activity">Background processes</button>
   <button class="nav" data-view="cases" data-focus="pinnedword" data-icon="pin">Pinned words</button>
@@ -32,7 +33,9 @@
     <input id="target" placeholder="Domain, IP or full URL — e.g. https://site.example/item?id=10&amp;page=2" autofocus>
     <div id="url-breakdown" class="url-breakdown" hidden></div>
     <p class="lookup-note">The full path and query string are preserved for HTTP lookups and case records. Avoid URLs containing passwords, session IDs, API keys or one-time tokens.</p>
-    <div class="tools">
+    <div class="tools lookup-actions">
+      <button id="lookup-open-browser" type="button">Open in Browser</button>
+      <button id="lookup-open-sqli" type="button">Open in SQLi</button>
       <button id="all" data-icon="refresh">Run all</button>
       <button data-tool="subdomains" data-icon="route">Subdomains</button>
       <button data-tool="mail" data-icon="file">Email records</button>
@@ -84,6 +87,14 @@
     </section>
     <section id="case-graph-panel" hidden>
       <div class="map-legend"><span class="legend-node"></span> Crawled URL <span class="legend-match"></span> Pinned-word match</div>
+      <div class="map-graph-toolbar">
+        <span class="case-intel-note">Use zoom controls to inspect dense maps without changing the saved case data.</span>
+        <div class="tools">
+          <button id="map-zoom-out" type="button" aria-label="Zoom out">−</button>
+          <button id="map-zoom-reset" type="button">100%</button>
+          <button id="map-zoom-in" type="button" aria-label="Zoom in">+</button>
+        </div>
+      </div>
       <div id="map-viewport" tabindex="0" aria-label="Scrollable case relationship map">
         <svg id="map" viewBox="0 0 1100 760" role="img" aria-label="Case relationship map"></svg>
       </div>
@@ -127,6 +138,69 @@
     <div id="findings"></div>
     <div id="case-pages"></div>
   </div>
+  <div id="intelligence" class="view" hidden>
+    <header><h2>Entity Intelligence</h2><span id="intel-case-status" class="case-intel-meta">Choose an active case.</span></header>
+    <p class="case-intel-note">Case-scoped entity correlation. Every observation and relationship is linked to the evidence snapshot that supports it; automatically extracted relationships are leads, not identity attribution.</p>
+    <div class="intel-kpis">
+      <div><span>ENTITIES</span><strong id="intel-kpi-entities">0</strong></div>
+      <div><span>RELATIONSHIPS</span><strong id="intel-kpi-relationships">0</strong></div>
+      <div><span>EVIDENCE LINKS</span><strong id="intel-kpi-evidence">0</strong></div>
+      <div><span>ENTITY TYPES</span><strong id="intel-kpi-types">0</strong></div>
+    </div>
+    <div class="intel-toolbar">
+      <input id="intel-search" type="search" placeholder="Search domains, IPs, URLs and email addresses..." autocomplete="off">
+      <select id="intel-entity-type" aria-label="Filter entity type">
+        <option value="">All entity types</option><option value="domain">Domains</option><option value="ip">IP addresses</option><option value="url">URLs</option><option value="email">Email addresses</option>
+      </select>
+      <select id="intel-relation-type" aria-label="Filter relationship type">
+        <option value="">All relationship types</option>
+      </select>
+      <div class="case-view-switch intel-view-switch" role="group" aria-label="Entity intelligence view">
+        <button type="button" data-intel-view="entities" class="selected">Entities</button>
+        <button type="button" data-intel-view="relationships">Relationships</button>
+        <button type="button" data-intel-view="graph">Graph</button>
+      </div>
+    </div>
+    <section id="intel-entities-panel" class="intel-panel">
+      <div class="intel-panel-heading"><strong>Entity register</strong><span id="intel-entity-summary" class="case-intel-meta">No entities indexed.</span></div>
+      <div class="case-table-scroll">
+        <table class="case-intel-table intel-entity-table">
+          <thead><tr><th>Type</th><th>Entity</th><th>Observations</th><th>Evidence</th><th>Relations</th><th>First seen</th><th>Last seen</th><th></th></tr></thead>
+          <tbody id="intel-entity-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section id="intel-relationships-panel" class="intel-panel" hidden>
+      <div class="intel-panel-heading"><strong>Evidence-backed relationships</strong><span id="intel-relationship-summary" class="case-intel-meta"></span></div>
+      <div class="case-table-scroll">
+        <table class="case-intel-table">
+          <thead><tr><th>Source</th><th>Relationship</th><th>Target</th><th>Evidence</th><th>Confidence</th><th>Collected</th><th></th></tr></thead>
+          <tbody id="intel-relationship-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section id="intel-graph-panel" class="intel-panel" hidden>
+      <div class="intel-panel-heading"><strong>Relationship graph</strong><span id="intel-graph-summary" class="case-intel-meta">Select an entity from the register to map its one-hop relationships.</span></div>
+      <div class="map-graph-toolbar">
+        <span class="case-intel-note">The graph shows the selected entity and its direct neighbours only. Use the register for large investigations.</span>
+        <div class="tools">
+          <button id="intel-graph-zoom-out" type="button" aria-label="Zoom out">−</button>
+          <button id="intel-graph-zoom-reset" type="button">100%</button>
+          <button id="intel-graph-zoom-in" type="button" aria-label="Zoom in">+</button>
+        </div>
+      </div>
+      <div id="intel-graph-viewport" class="intel-graph-viewport" tabindex="0" aria-label="Entity relationship graph">
+        <svg id="intel-graph" viewBox="0 0 1100 720" role="img" aria-label="Selected entity relationship graph"></svg>
+      </div>
+    </section>
+    <section id="intel-detail-panel" class="intel-detail-panel" hidden>
+      <header><div><h3 id="intel-detail-title">Entity detail</h3><p id="intel-detail-meta" class="case-intel-note"></p></div><button id="intel-detail-close" type="button">Close</button></header>
+      <h4>Supporting evidence</h4>
+      <div class="case-table-scroll"><table class="case-intel-table"><thead><tr><th>Reference</th><th>Source</th><th>Target</th><th>Collected</th><th>Integrity</th><th></th></tr></thead><tbody id="intel-detail-evidence"></tbody></table></div>
+      <h4>Connected relationships</h4>
+      <div class="case-table-scroll"><table class="case-intel-table"><thead><tr><th>Source</th><th>Relationship</th><th>Target</th><th>Evidence</th><th>Confidence</th><th></th></tr></thead><tbody id="intel-detail-relationships"></tbody></table></div>
+    </section>
+  </div>
   <div id="browser" class="view" hidden>
     <header><h2>Browser</h2></header>
     <section><p>The native OpenWorld Browser is opening in this workspace.</p></section>
@@ -147,9 +221,11 @@
     <div id="sqli-workspace">
       <section class="sqli-main">
         <strong>Authorized page and endpoint assessment</strong>
-        <p>Enter a page URL with or without query parameters. Load &amp; inspect opens it in Playwright and inventories forms and controls. Query parameters can be tested directly; eligible same-origin GET-form fields can be selected below. No form is submitted by the scanner.</p>
+        <p>Enter an authorized page URL with or without query parameters. Load &amp; inspect uses the isolated Chromium inspector to inventory forms and controls. Query parameters can be tested directly; eligible same-origin GET-form fields can be selected below. No form is submitted by the scanner.</p>
         <input id="sqli-url" type="url" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://your-site.example/search">
         <div class="tools">
+          <button id="sqli-open-browser" type="button">Open in Browser</button>
+          <button id="sqli-send-lookup" type="button">Send to Lookup</button>
           <button id="sqli-load" data-icon="globe" type="button">Load &amp; inspect</button>
           <button id="sqli-run" data-icon="shield" type="button" disabled>Run selected tests</button>
           <button id="sqli-cancel" type="button" hidden>Cancel test</button>

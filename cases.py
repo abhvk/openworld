@@ -6,7 +6,7 @@ from threading import Lock
 
 from openworld.config import DATA_DIR
 from openworld.case_intelligence import (
-    ensure_schema, evidence_detail as read_evidence_detail,
+    ensure_schema, evidence_detail as read_evidence_detail, entity_detail as read_entity_detail,
     load_case_intelligence, log_event, save_finding_evidence,
 )
 
@@ -257,6 +257,14 @@ class Cases:
             raise ValueError("Select a case and evidence item.")
         with _database() as db:
             return read_evidence_detail(db, case_id, evidence_id)
+
+    def entity_detail(self, case_id, entity_id):
+        case_id = int(case_id or 0)
+        entity_id = int(entity_id or 0)
+        if not case_id or not entity_id:
+            raise ValueError("Select a case and entity.")
+        with _database() as db:
+            return read_entity_detail(db, case_id, entity_id)
 
     def export(self, case_id):
         found = query("SELECT name FROM cases WHERE id=?", (case_id,))

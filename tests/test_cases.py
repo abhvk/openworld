@@ -175,3 +175,46 @@ def test_legacy_case_database_is_copied_to_user_data_location(tmp_path, monkeypa
     assert Cases().cases() == [{"id": 1, "name": "Existing investigation"}]
     assert destination.is_file()
     assert legacy.is_file()
+
+
+def test_entity_detail_maps_entities_to_supporting_evidence_and_relations(tmp_path, monkeypatch):
+    monkeypatch.setattr(case_module, "DB", tmp_path / "cases.sqlite3")
+    monkeypatch.setattr(case_module, "LEGACY_DB", tmp_path / "missing-legacy.sqlite3")
+    store = Cases()
+    case_id = store.new_case("Entity provenance")
+    store.save(case_id, "dns", "example.com", "93.184.216.34")
+    snapshot = store.case(case_id)
+    ip_entity = next(item for item in snapshot["entities"] if item["value"] == "93.184.216.34")
+    domain_entity = next(item for item in snapshot["entities"] if item["value"] == "example.com")
+    evidence_id = snapshot["evidence"][0]["id"]
+
+    assert ip_entity["evidence_count"] == 1
+    assert ip_entity["relationship_count"] == 1
+    detail = store.entity_detail(case_id, ip_entity["id"])
+    assert detail["entity"]["id"] == ip_entity["id"]
+    assert [item["id"] for item in detail["evidence"]] == [evidence_id]
+    assert detail["evidence"][0]["integrity"] == "verified"
+    assert detail["relationships"][0]["evidence_id"] == evidence_id
+    assert detail["relationships"][0]["source_id"] == domain_entity["id"]
+
+    import pytest
+    with pytest.raises(ValueError, match="not found"):
+        store.entity_detail(case_id + 1000, ip_entity["id"])
+
+
+def test_entity_observation_backfill_restores_provenance_for_existing_records(tmp_path, monkeypatch):
+    monkeypatch.setattr(case_module, "DB", tmp_path / "cases.sqlite3")
+    monkeypatch.setattr(case_module, "LEGACY_DB", tmp_path / "missing-legacy.sqlite3")
+    store = Cases()
+    case_id = store.new_case("Legacy entity links")
+    store.save(case_id, "dns", "example.com", "93.184.216.34")
+
+    with case_module._database() as db:
+        db.execute("DELETE FROM entity_observations")
+
+    refreshed = store.case(case_id)
+    entity = next(item for item in refreshed["entities"] if item["value"] == "93.184.216.34")
+    assert entity["evidence_count"] == 1
+    detail = store.entity_detail(case_id, entity["id"])
+    assert len(detail["evidence"]) == 1
+    assert detail["evidence"][0]["integrity"] == "verified"
