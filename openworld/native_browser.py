@@ -360,6 +360,8 @@ class OpenWorldBrowserPage(QWebEnginePage):
 
 class NativeBrowserWidget(QWidget):
     caseDataReady = Signal(int, int, object, str)
+    sendToLookupRequested = Signal(str)
+    sendToSqliRequested = Signal(str)
 
     def __init__(self, api, tor_settings=None, tor_active=False, parent=None):
         super().__init__(parent)
@@ -534,6 +536,14 @@ class NativeBrowserWidget(QWidget):
         toolbar.addWidget(self.settings_button)
         self.go_button = QPushButton("Go")
         toolbar.addWidget(self.go_button)
+        self.send_lookup_button = QToolButton()
+        self.send_lookup_button.setText("Lookup")
+        self.send_lookup_button.setToolTip("Send the current page URL to Lookup")
+        toolbar.addWidget(self.send_lookup_button)
+        self.send_sqli_button = QToolButton()
+        self.send_sqli_button.setText("SQLi")
+        self.send_sqli_button.setToolTip("Send the current page URL to the authorized SQLi inspector")
+        toolbar.addWidget(self.send_sqli_button)
 
         for widget in (self.zoom_out_button, self.zoom_reset_button, self.zoom_in_button):
             toolbar.addWidget(widget)
@@ -594,6 +604,8 @@ class NativeBrowserWidget(QWidget):
         self.zoom_in_button.clicked.connect(lambda: self._change_zoom(0.1))
         self.zoom_reset_button.clicked.connect(self._reset_zoom)
         self.go_button.clicked.connect(self.navigate_address)
+        self.send_lookup_button.clicked.connect(lambda: self._send_current_url("lookup"))
+        self.send_sqli_button.clicked.connect(lambda: self._send_current_url("sqli"))
         self.address.returnPressed.connect(self.navigate_address)
         self.search_engine.currentTextChanged.connect(self._search_engine_changed)
         self.settings_button.clicked.connect(self._open_browser_settings)
@@ -748,6 +760,17 @@ class NativeBrowserWidget(QWidget):
         view = self._current_view() or self.add_tab("", True)
         self._navigate_view(view, raw)
         self.focus_address()
+
+    def _send_current_url(self, destination):
+        view = self._current_view()
+        url = view.url().toString() if view else ""
+        if not url or urlsplit(url).scheme.lower() not in {"http", "https"}:
+            self.status.setText("Load an HTTP(S) page before sending it to another workspace.")
+            return
+        if destination == "sqli":
+            self.sendToSqliRequested.emit(url)
+        else:
+            self.sendToLookupRequested.emit(url)
 
     def navigate_address(self):
         self.open_url(self.address.text())
