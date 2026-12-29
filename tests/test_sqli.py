@@ -5,8 +5,11 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from openworld.services.sqli import (
+    _baseline_stability,
     _boolean_signal,
     _error_signatures,
+    _normalise_response_body,
+    _response_comparison,
     _replace_parameter,
     redact_url,
     scan_sql_injection,
@@ -70,8 +73,10 @@ def test_scan_excludes_sensitive_query_parameters_by_name():
         "https://example.com/search?id=10&session_token=abc", Event(), fetcher=fake_fetch
     ))
 
-    assert len(calls) == 4
+    assert len(calls) == 5
     assert payload["parameters_tested"] == 1
+    assert payload["requests_planned_max"] == 5
+    assert payload["baseline"]["stable"] is True
     assert "Sensitive parameter names were excluded" in payload["observations"][0]
     assert "session_token" in payload["observations"][0]
 
@@ -88,9 +93,10 @@ def test_scan_only_tests_selected_form_parameter_indexes():
         url, Event(), fetcher=fake_fetch, parameter_indexes=[0]
     ))
 
-    assert len(calls) == 4
+    assert len(calls) == 5
     assert payload["parameters_tested"] == 1
-    assert payload["requests_planned_max"] == 4
+    assert payload["requests_planned_max"] == 5
+    assert payload["baseline"]["stable"] is True
 
 def test_probe_replaces_only_selected_query_parameter():
     url = "https://example.com/item?id=10&lang=en"
@@ -121,7 +127,7 @@ def test_boolean_differential_requires_true_to_match_baseline():
     assert false_ratio <= 0.82
 
 
-def test_scan_stays_within_three_requests_per_parameter():
+def test_scan_stays_within_three_test_requests_plus_baseline_calibration():
     calls = []
 
     def fake_fetch(url, cancelled):
@@ -133,6 +139,91 @@ def test_scan_stays_within_three_requests_per_parameter():
     payload = json.loads(scan_sql_injection(
         "https://example.com/item?id=10", Event(), fetcher=fake_fetch
     ))
-    assert len(calls) == 4
+    assert len(calls) == 5
     assert payload["parameters_tested"] == 1
+    assert payload["requests_planned_max"] == 5
     assert payload["status"] == "no_indicators"
+
+
+
+def test_response_normalization_removes_common_dynamic_tokens_and_timestamps():
+    first = (
+        '<html><!-- first request --><input name="csrf_token" value="alpha">'
+        '<span>Generated 2026-12-29T12:30:45Z</span><p>Product record 42</p></html>'
+    )
+    second = (
+        '<html><!-- second request --><input name="csrf_token" value="beta">'
+        '<span>Generated 2026-12-29T12:31:55Z</span><p>Product record 42</p></html>'
+    )
+    assert _normalise_response_body(first, "text/html") == _normalise_response_body(second, "text/html")
+
+
+def test_json_response_normalization_is_key_order_independent_and_masks_tokens():
+    first = '{"csrf_token":"alpha","product":{"id":42,"name":"Widget"},"time":"2026-12-29T12:30:45Z"}'
+    second = '{"time":"2026-12-29T12:31:45Z","product":{"name":"Widget","id":42},"csrf_token":"beta"}'
+    assert _normalise_response_body(first, "application/json") == _normalise_response_body(
+        second, "application/json"
+    )
+
+
+def test_baseline_stability_requires_status_content_type_and_normalized_similarity():
+    first = {
+        "status": 200,
+        "content_type": "text/html; charset=utf-8",
+        "body": '<main><p>Welcome</p><input name="nonce" value="one"></main>',
+    }
+    repeat = {
+        "status": 200,
+        "content_type": "text/html",
+        "body": '<main><p>Welcome</p><input name="nonce" value="two"></main>',
+    }
+    assert _baseline_stability(first, repeat)["stable"] is True
+
+    changed = {**repeat, "status": 503}
+    assert _baseline_stability(first, changed)["stable"] is False
+
+    changed_type = {**repeat, "content_type": "application/json"}
+    assert _baseline_stability(first, changed_type)["stable"] is False
+
+
+def test_truncated_responses_are_not_considered_stable_or_boolean_evidence():
+    first = {"status": 200, "body": "A stable body that is long enough to compare meaningfully.", "truncated": True}
+    repeat = {"status": 200, "body": "A stable body that is long enough to compare meaningfully."}
+    assert _baseline_stability(first, repeat)["stable"] is False
+    assert _boolean_signal(first, repeat, repeat)[0] is False
+
+
+def test_scan_suppresses_boolean_differentials_when_repeat_baseline_is_unstable():
+    calls = []
+
+    def fake_fetch(url, cancelled):
+        calls.append(url)
+        if len(calls) == 1:
+            body = "<html><body>First baseline response with enough content to compare.</body></html>"
+        elif len(calls) == 2:
+            body = "<html><body>Completely different baseline response with enough other content.</body></html>"
+        else:
+            body = "<html><body>Stable response for all parameter variations.</body></html>"
+        return {"status": 200, "content_type": "text/html", "body": body, "truncated": False}
+
+    payload = json.loads(scan_sql_injection(
+        "https://example.com/item?id=10", Event(), fetcher=fake_fetch
+    ))
+    assert len(calls) == 5
+    assert payload["baseline"]["stable"] is False
+    assert payload["findings"] == []
+    assert any("baseline instability" in item for item in payload["observations"])
+    assert payload["comparisons"][0]["baseline_stable"] is False
+
+
+def test_response_comparison_reports_metadata_and_hashes_without_body_content():
+    left = {"status": 200, "content_type": "application/json", "body": '{"id":1,"name":"Widget"}'}
+    right = {"status": 200, "content_type": "application/json", "body": '{"name":"Widget","id":1}'}
+    comparison = _response_comparison(left, right)
+    assert comparison["status_match"] is True
+    assert comparison["content_type_match"] is True
+    assert comparison["normalized_equal"] is True
+    assert comparison["similarity"] == 1.0
+    assert len(comparison["reference_sha256"]) == 64
+    assert len(comparison["candidate_sha256"]) == 64
+    assert "Widget" not in json.dumps(comparison)

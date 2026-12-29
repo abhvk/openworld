@@ -224,6 +224,8 @@ button:disabled { opacity: .5; cursor: default; }
 }
 .sqli-live-status span { color: #8b9aa7; font-size: 11px; }
 .sqli-live-status strong { color: #35d0ba; font: 12px "Cascadia Code", Consolas, monospace; }
+#sqli-comparisons td { white-space: nowrap; font: 10px "Cascadia Code", Consolas, monospace; }
+#sqli-comparisons td:last-child { white-space: normal; min-width: 160px; }
 #sqli-discovery-rows td:nth-child(3) { max-width: 260px; overflow-wrap: anywhere; font-family: "Cascadia Code", Consolas, monospace; font-size: 10px; }
 #sqli-discovery-rows td:nth-child(4) { min-width: 150px; overflow-wrap: anywhere; }
 #sqli-discovery-rows button { white-space: nowrap; }
