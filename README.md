@@ -21,8 +21,9 @@ A Windows desktop OSINT and network-intelligence workstation built with Python, 
 ## Run from source
 
 1. Install Python 3.10 or newer.
-2. Install dependencies: python -m pip install -r requirements.txt.
-3. Run python main.py.
+2. Open the repository root: the folder that directly contains both index.html and main.py. A GitHub ZIP extracts into an outer openworld-main folder; open that inner folder, not its parent.
+3. Install dependencies: python -m pip install -r requirements.txt.
+4. Run python main.py. The launcher resolves its own folder, so it can also be started from a shortcut or another working directory.
 
 The application stores job data under the current user's local application-data directory. Case findings continue to use the existing cases.sqlite3 database beside the project, so existing investigations are retained.
 
