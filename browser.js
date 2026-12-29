@@ -273,5 +273,9 @@ async function refreshBrowserCasePanel() {
 }
 
 window.refreshBrowserCasePanel = refreshBrowserCasePanel;
-window.renderSqliBrowserSnapshot = snapshot => applyBrowserSnapshot(snapshot, { sqli: true });
+window.renderSqliBrowserSnapshot = snapshot => {
+  browserPage.snapshot = snapshot;
+  applyBrowserSnapshot(snapshot, { sqli: true });
+  applyBrowserSnapshot(snapshot);
+};
 window.renderPageInventory = renderPageInventory;
