@@ -134,7 +134,7 @@ def build_parameter_inventory(
 
     entries: dict[tuple[str, str], dict] = {}
 
-    def add(source, method, raw_endpoint, names, sensitive_count=0, form_index=None, eligible_fields=None):
+    def add(source, method, raw_endpoint, names, sensitive_count=0, form_index=None, eligible_fields=None, query_names=None):
         try:
             endpoint_url = normalize_http_url(str(raw_endpoint or page))
             if not _same_origin(page, endpoint_url):
@@ -154,6 +154,7 @@ def build_parameter_inventory(
                 "endpoint": endpoint,
                 "sources": [],
                 "parameters": [],
+                "query_parameters": [],
                 "sensitive_count": 0,
                 "eligible_fields": [],
             }
@@ -171,6 +172,10 @@ def build_parameter_inventory(
                     "name": value,
                     "sensitive": bool(SENSITIVE_NAME.search(value)),
                 })
+        for name in query_names or []:
+            value = str(name or "").strip()[:120]
+            if value and not SENSITIVE_NAME.search(value) and value not in item["query_parameters"]:
+                item["query_parameters"].append(value)
         if form_index is not None:
             item["eligible_fields"].extend(
                 field for field in (eligible_fields or [])
@@ -180,7 +185,7 @@ def build_parameter_inventory(
     # Current page URL query parameters.
     page_names, page_sensitive = _names_from_url(page)
     if page_names:
-        add("Page URL", "GET", page, page_names, page_sensitive)
+        add("Page URL", "GET", page, page_names, page_sensitive, query_names=page_names)
 
     # Same-origin links, with URL values discarded immediately.
     for link in (links or [])[:MAX_LINKS]:
@@ -193,7 +198,7 @@ def build_parameter_inventory(
             continue
         names, sensitive = _names_from_url(href)
         if names:
-            add("Link", "GET", href, names, sensitive)
+            add("Link", "GET", href, names, sensitive, query_names=names)
 
     # Form action query keys and control names. Only existing safe GET fields are eligible.
     for form in (forms or [])[:60]:
@@ -208,7 +213,7 @@ def build_parameter_inventory(
         ]
         names = action_names + [str(field.get("name")).strip()[:120] for field in fields]
         eligible = [
-            f"form:{form.get('index')} field:{field.get('field_index')}"
+            {"form_index": form.get("index"), "field_index": field.get("field_index")}
             for field in fields if field.get("testable")
         ]
         add(
@@ -219,6 +224,7 @@ def build_parameter_inventory(
             action_sensitive + sum(1 for field in fields if SENSITIVE_NAME.search(str(field.get("name") or ""))),
             form.get("index"),
             eligible,
+            query_names=action_names,
         )
 
     # Requests observed during this page session, including XHR/fetch API traffic.
@@ -234,14 +240,13 @@ def build_parameter_inventory(
                 endpoint,
                 names,
                 request.get("sensitive_count", 0),
+                query_names=request.get("query_parameters") or [],
             )
 
     result = []
     for item in entries.values():
         names = item["parameters"]
-        safe_query_names = [
-            name["name"] for name in names if not name["sensitive"]
-        ]
+        safe_query_names = list(item["query_parameters"])
         # Only GET query parameters can be handed to the existing GET-only scanner.
         candidate_url = ""
         if item["method"] == "GET" and safe_query_names:
