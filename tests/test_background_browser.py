@@ -23,6 +23,9 @@ class FakeJobs:
     def get(self, job_id):
         return next((row for row in self.rows if row["id"] == job_id), None)
 
+    def is_interrupted(self, job_id):
+        return False
+
     def cancel(self, job_id):
         self.cancelled.append(job_id)
         row = self.get(job_id)
