@@ -22,6 +22,19 @@ REPO = "abhvk/openworld"
 COMMANDS = {"ping": ["ping", "-n", "4"], "nslookup": ["nslookup"], "tracert": ["tracert", "-d"]}
 JOB_TOOLS = {"dns", "whois", "headers", "page", "ping", "nslookup", "tracert", "subdomains", "mail", "ip"}
 
+def inspect_app_layout(project_root):
+    """Report the resolved project root and the two application entry files."""
+    root = Path(project_root).resolve()
+    files = {
+        "index.html": (root / "index.html").is_file(),
+        "main.py": (root / "main.py").is_file(),
+    }
+    return {
+        "root": str(root),
+        "files": files,
+        "ready": all(files.values()),
+    }
+
 def read_local_revision(project_root, state_paths=()):
     """Return the installed Git commit or a valid local state marker, if available."""
     project_root = Path(project_root)
@@ -186,6 +199,7 @@ class Api(Cases):
 
     def version(self):
         project_root = Path(__file__).resolve().parent
+        layout = inspect_app_layout(project_root)
         current = read_local_revision(project_root, (DATA / "state.json", project_root / "state.json"))
         request = urllib.request.Request(
             f"https://github.com/{REPO}/commits.atom",
@@ -207,6 +221,9 @@ class Api(Cases):
             "notes": notes.strip(),
             "update": update,
             "installed_known": bool(current),
+            "app_root": layout["root"],
+            "entrypoints": layout["files"],
+            "app_ready": layout["ready"],
         }
 
     def update(self):
