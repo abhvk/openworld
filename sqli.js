@@ -139,13 +139,12 @@ async function loadSqliPage() {
   sqliBusy = true;
   $("sqli-load").disabled = true;
   $("sqli-run").disabled = true;
-  $("sqli-browser-status").textContent = "Loading page in Playwright...";
+  $("sqli-browser-status").textContent = "Inspecting page controls...";
   $("sqli-field-note").textContent = "Waiting for page inventory...";
   $("sqli-url").value = url;
   try {
     const snapshot = await window.pywebview.api.prepare_sqli(url);
-    $("sqli-browser-status").textContent = "Loaded · " + (snapshot.title || snapshot.url);
-    window.renderSqliBrowserSnapshot(snapshot);
+    $("sqli-browser-status").textContent = "Inspected · " + (snapshot.title || snapshot.url);
     renderSqliInventory(snapshot.analysis);
     sqliLog(
       "Loaded page for inspection: " + snapshot.url +
