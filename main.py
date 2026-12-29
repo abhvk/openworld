@@ -24,10 +24,6 @@ def _configure_tor_proxy():
         settings["host"],
         settings["port"],
     )
-    try:
-        proxy.setCapabilities(QNetworkProxy.HostNameLookupCapability)
-    except AttributeError:
-        pass
     QNetworkProxy.setApplicationProxy(proxy)
     return True
 
