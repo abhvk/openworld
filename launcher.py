@@ -72,8 +72,11 @@ def preserve_case_database(app_folder, destination=CASE_DATABASE):
     source = Path(app_folder) / "cases.sqlite3"
     destination = Path(destination)
     if destination.exists():
-        with sqlite3.connect(destination, timeout=15) as check:
-            result = check.execute("PRAGMA quick_check").fetchone()
+        try:
+            with sqlite3.connect(destination, timeout=15) as check:
+                result = check.execute("PRAGMA quick_check").fetchone()
+        except sqlite3.DatabaseError as error:
+            raise RuntimeError("The persistent case database failed its integrity check.") from error
         if not result or result[0] != "ok":
             raise RuntimeError("The persistent case database failed its integrity check.")
         return False
@@ -84,8 +87,11 @@ def preserve_case_database(app_folder, destination=CASE_DATABASE):
     temporary = destination.with_suffix(destination.suffix + ".migrating")
     try:
         shutil.copy2(source, temporary)
-        with sqlite3.connect(temporary, timeout=15) as check:
-            result = check.execute("PRAGMA quick_check").fetchone()
+        try:
+            with sqlite3.connect(temporary, timeout=15) as check:
+                result = check.execute("PRAGMA quick_check").fetchone()
+        except sqlite3.DatabaseError as error:
+            raise RuntimeError("The existing case database failed its integrity check.") from error
         if not result or result[0] != "ok":
             raise RuntimeError("The existing case database failed its integrity check.")
         temporary.replace(destination)
