@@ -180,9 +180,10 @@ class PlaywrightBrowser:
             return "(URL unavailable)"
 
     @staticmethod
-    def _diagnostic_message(status, title="", body="", failures=None, visible_mode=False):
+    def _diagnostic_message(status, title="", body="", failures=None, visible_mode=False, url=""):
         text = (str(title) + " " + str(body)).lower()
         failures = failures or []
+        host = (urlsplit(str(url)).hostname or "").lower()
         if status == 403:
             return (
                 "The site returned HTTP 403 and denied this browser session. Try the visible Chrome "
@@ -197,13 +198,22 @@ class PlaywrightBrowser:
             return "The site requires sign-in. Use the visible Chrome session to sign in, or Open externally."
         if status and status >= 500:
             return f"The site returned HTTP {status}. This may be a temporary server-side problem."
-        if "challenge" in text or "verify you are" in text or "confirm it's you" in text:
+        if (
+            "challenge" in text
+            or "verify you are" in text
+            or "confirm it's you" in text
+            or "please wait a few minutes" in text
+            or "suspicious activity" in text
+            or "try again later" in text
+        ):
             return (
                 "The site is showing a verification or security challenge. Complete it manually in the "
                 "visible Chrome session or use Open externally."
             )
-        if "log in to instagram" in text or "log in" in text and "instagram" in text:
-            return "Instagram is showing its login wall. Sign in manually using the visible Chrome session."
+        if host.endswith("instagram.com") and (
+            "log in" in text or "sign up" in text or "login" in text
+        ):
+            return "Instagram is showing its sign-in wall. Switch on visible Chrome mode and sign in manually."
         if failures and status is None:
             return "The page did not complete navigation. Check the network failure details below."
         if visible_mode:
@@ -310,6 +320,7 @@ class PlaywrightBrowser:
             body,
             self._request_failures,
             self._visible_mode,
+            self._page.url,
         )
         return {
             "url": self._page.url,
