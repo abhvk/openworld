@@ -184,6 +184,17 @@
     </section>
     <section id="intel-relationships-panel" class="intel-panel" hidden>
       <div class="intel-panel-heading"><strong>Evidence-backed relationships</strong><span id="intel-relationship-summary" class="case-intel-meta"></span></div>
+      <div class="intel-relationship-review">
+        <label>Relationship <select id="intel-relationship-review-id"></select></label>
+        <label>Review status
+          <select id="intel-relationship-review-status">
+            <option value="unverified">Unverified</option><option value="confirmed">Confirmed</option><option value="disputed">Disputed</option>
+          </select>
+        </label>
+        <label>Investigator note <textarea id="intel-relationship-review-note" rows="2" maxlength="1200" placeholder="Why is this relationship confirmed or disputed?"></textarea></label>
+        <button id="intel-relationship-review-save" type="button">Save relationship review</button>
+        <span id="intel-relationship-review-message" class="case-intel-note"></span>
+      </div>
       <div class="case-table-scroll">
         <table class="case-intel-table">
           <thead><tr><th>Source</th><th>Relationship</th><th>Target</th><th>Evidence</th><th>Confidence</th><th>Review</th><th>Origin</th><th>Collected</th><th></th></tr></thead>
