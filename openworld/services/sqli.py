@@ -118,7 +118,8 @@ def _fetch(url: str, cancelled: Event) -> dict:
         raw = response.read(MAX_RESPONSE_BYTES + 1)
         truncated = len(raw) > MAX_RESPONSE_BYTES
         raw = raw[:MAX_RESPONSE_BYTES]
-        charset = response.headers.get_content_charset() if response.headers else None
+        headers = response.headers
+        charset = headers.get_content_charset() if headers else None
         return {
             "status": int(response.code),
             "body": raw.decode(charset or "utf-8", errors="replace"),
