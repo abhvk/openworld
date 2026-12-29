@@ -12,6 +12,7 @@
   <button class="nav active" data-view="lookup" data-icon="search">Lookup</button>
   <button class="nav" data-view="cases" data-icon="box">Case explorer</button>
   <button class="nav" data-view="intelligence" data-icon="route">Entity intelligence</button>
+  <button class="nav" data-view="changes" data-icon="activity">Change history</button>
   <button class="nav" data-view="browser" data-icon="globe">Browser</button>
   <button class="nav" data-view="processes" data-icon="activity">Background processes</button>
   <button class="nav" data-view="cases" data-focus="pinnedword" data-icon="pin">Pinned words</button>
@@ -43,6 +44,7 @@
       <button data-tool="whois" data-icon="user">WHOIS</button>
       <button data-tool="ip" data-icon="globe">IP RDAP</button>
       <button data-tool="headers" data-icon="file">HTTP headers</button>
+      <button data-tool="tls" data-icon="shield">TLS certificate</button>
       <button data-tool="page" data-icon="link">URL crawl · 3 levels</button>
       <button data-tool="ping" data-icon="pulse">Ping</button>
       <button data-tool="nslookup" data-icon="search">NSLookup</button>
@@ -201,6 +203,42 @@
       <div class="case-table-scroll"><table class="case-intel-table"><thead><tr><th>Source</th><th>Relationship</th><th>Target</th><th>Evidence</th><th>Confidence</th><th></th></tr></thead><tbody id="intel-detail-relationships"></tbody></table></div>
     </section>
   </div>
+  <div id="changes" class="view" hidden>
+    <header><h2>Historical Change Detection</h2><span id="change-case-status" class="case-intel-meta">Choose an active case.</span></header>
+    <p class="case-intel-note">Compare successive successful snapshots collected into the active case. "Not observed" means a previously recorded value was absent from a later successful snapshot; it does not prove deletion. Failed or cancelled collections do not generate absence events.</p>
+    <div class="intel-kpis change-kpis">
+      <div><span>RECORDED CHANGES</span><strong id="change-kpi-total">0</strong></div>
+      <div><span>NEWLY OBSERVED</span><strong id="change-kpi-added">0</strong></div>
+      <div><span>MODIFIED</span><strong id="change-kpi-modified">0</strong></div>
+      <div><span>NOT OBSERVED</span><strong id="change-kpi-unobserved">0</strong></div>
+    </div>
+    <div class="change-toolbar">
+      <input id="change-search" type="search" placeholder="Search target, record, previous or current value..." autocomplete="off">
+      <select id="change-category" aria-label="Filter change category"><option value="">All categories</option></select>
+      <select id="change-type" aria-label="Filter change type">
+        <option value="">All change types</option><option value="added">Newly observed</option><option value="changed">Modified</option><option value="not_observed">No longer observed</option>
+      </select>
+      <label>From <input id="change-from" type="date"></label>
+      <label>To <input id="change-to" type="date"></label>
+      <button id="change-reset" type="button">Reset filters</button>
+    </div>
+    <section class="intel-panel">
+      <div class="intel-panel-heading"><strong>Change timeline</strong><span id="change-summary" class="case-intel-meta">No change records.</span></div>
+      <div class="case-table-scroll change-table-scroll">
+        <table class="case-intel-table change-table">
+          <thead><tr><th>Detected</th><th>Target</th><th>Category</th><th>Change</th><th>Observed item</th><th>Previous</th><th>Current</th><th>Evidence</th><th></th></tr></thead>
+          <tbody id="change-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section id="change-compare" class="change-compare" hidden>
+      <header><div><h3 id="change-compare-title">Snapshot comparison</h3><p id="change-compare-note" class="case-intel-note"></p></div><button id="change-compare-close" type="button">Close</button></header>
+      <div class="change-compare-columns">
+        <article><h4 id="change-before-title">Previous snapshot</h4><p id="change-before-meta" class="case-intel-note"></p><pre id="change-before-content"></pre></article>
+        <article><h4 id="change-after-title">Current snapshot</h4><p id="change-after-meta" class="case-intel-note"></p><pre id="change-after-content"></pre></article>
+      </div>
+    </section>
+  </div>
   <div id="browser" class="view" hidden>
     <header><h2>Browser</h2></header>
     <section><p>The native OpenWorld Browser is opening in this workspace.</p></section>
@@ -303,6 +341,7 @@
 <script src="qt_bridge.js"></script>
 <script src="app.js"></script>
 <script src="cases.js"></script>
+<script src="changes.js"></script>
 <script src="processes.js"></script>
 <script src="browser.js"></script>
 <script src="sqli.js"></script>
